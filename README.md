@@ -1,4 +1,4 @@
-# El meu hort
+# 🌱 El meu hort
 
 App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius, regs, tractaments, pluja i collites. Funciona com una app instal·lable (PWA) i, un cop carregada, també **sense connexió**.
 
@@ -7,6 +7,9 @@ App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius
 - **Croquis a escala:** dibuixa els bancals dins de l’hort, amb les dimensions en metres. S’arrosseguen per moure’ls i es poden canviar de mida.
 - **Cultius per bancal:** més de 110 cultius, cadascun amb la data de sembra o marcat com a "vull plantar". Es poden barrejar diversos cultius al mateix bancal.
 - **Simbiosi:** indica si la combinació de cultius és molt bona, bona, neutra o convé evitar-la.
+- **Pantalla "Avui" i "Cel":** el temps amb una escena animada (sol, núvols, pluja, neu, tempesta, boira, nit), previsió amb icones pròpies i la fase de la lluna.
+- **Diversos horts i hort demo:** pots tenir més d’un hort i canviar-hi tocant el nom de dalt de tot. En obrir l’app per primera vegada hi ha una guia i un hort demo amb una guia pas a pas.
+- **Planificador per quadres:** cada bancal es veu des de dalt amb com a màxim 3 quadres d’amplada, amb la vista «Tot el bancal» o «Detall»; hi assignes cultius i l’app calcula les plantes que hi caben amb el marc de plantació.
 - **Collites:** calcula automàticament quan collir cada cultiu a partir de la data de sembra.
 - **Regs i tractaments:** historial per bancal, botó "Regar tot" i avís 💧! quan un bancal necessita aigua.
 - **Pluja:** consulta automàtica de la pluja i la previsió (Open-Meteo), amb opció d’anotar-la a mà.
@@ -26,7 +29,7 @@ App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius
 
 ## Dades i privadesa
 
-Les dades es guarden **només al navegador del mòbil**. No hi ha servidor ni comptes. Fes còpies de tant en tant des d’**Ajustos → Exportar dades**.
+Les dades es guarden **només al navegador del mòbil**. No hi ha servidor ni comptes. Fes còpies de tant en tant a **Configuració → Còpia de seguretat → Desa una còpia al mòbil**.
 
 ## Fitxers
 
@@ -35,7 +38,7 @@ Les dades es guarden **només al navegador del mòbil**. No hi ha servidor ni co
 | `index.html` | L’app completa |
 | `sw.js` | Permet l’ús sense connexió |
 | `manifest.json` | Dades per instal·lar-la com a app |
-| `icon-192.png`, `icon-512.png` | Icones de l’app |
+| `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-180.png` | Icones de l’app |
 
 ## Crèdits
 
