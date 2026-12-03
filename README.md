@@ -1,4 +1,4 @@
-# El meu hort
+# 🌱 El meu hort
 
 App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius, regs, tractaments, pluja i collites. Funciona com una app instal·lable (PWA) i, un cop carregada, també **sense connexió**.
 
@@ -9,6 +9,10 @@ App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius
 - **Simbiosi:** indica si la combinació de cultius és molt bona, bona, neutra o convé evitar-la.
 - **Pantalla "Avui" i "Cel":** el temps amb una escena animada (sol, núvols, pluja, neu, tempesta, boira, nit), previsió amb icones pròpies i la fase de la lluna.
 - **Diversos horts i hort demo:** pots tenir més d’un hort i canviar-hi tocant el nom de dalt de tot. En obrir l’app per primera vegada hi ha una guia i un hort demo amb una guia pas a pas.
+- **Diari de fotos i diagnòstic guiat:** fotos del bancal desades al mòbil (comprimides) per comparar l’evolució, i un diagnòstic de plagues a partir del que veus.
+- **Collita i aigua:** balanç de collita per cultiu i per m², i estimació de l’aigua estalviada.
+- **Varietats locals i banc de llavors:** varietats tradicionals catalanes, amb registre de llavor pròpia i germinació.
+- **Alt contrast** per al sol de ple dia i **recordatori mensual** de la còpia de seguretat.
 - **Planificador per quadres:** cada bancal es veu des de dalt amb com a màxim 3 quadres d’amplada, amb la vista «Tot el bancal» o «Detall»; hi assignes cultius i l’app calcula les plantes que hi caben amb el marc de plantació.
 - **Collites:** calcula automàticament quan collir cada cultiu a partir de la data de sembra.
 - **Regs i tractaments:** historial per bancal, botó "Regar tot" i avís 💧! quan un bancal necessita aigua.
