@@ -1007,6 +1007,73 @@ function bindVars(cl){S.seeds=S.seeds||{};const redraw=()=>{cl.innerHTML=varsHtm
   const calc=()=>{const t=Math.max(1,+o.querySelector("#gt").value||1),g=Math.max(0,Math.min(t,+o.querySelector("#gn").value||0));return Math.round(g/t*100)};
   const show=()=>{o.querySelector("#gp").textContent="Germinació: "+calc()+"%"};o.querySelector("#gt").oninput=show;o.querySelector("#gn").oninput=show;show();
   o.querySelector("#gx").onclick=closeOv;o.querySelector("#gok").onclick=()=>{upd(n,{germ:calc(),y:new Date().getFullYear()});closeOv();redraw();toast("Germinació desada: "+calc()+"%")}})}
+/* ---- Radar comunitari (opcional i anònim) ---- */
+const COMARQUES=["Alt Camp", "Alt Empordà", "Alt Penedès", "Alt Urgell", "Alta Ribagorça", "Anoia", "Aran", "Bages", "Baix Camp", "Baix Ebre", "Baix Empordà", "Baix Llobregat", "Baix Penedès", "Barcelonès", "Berguedà", "Cerdanya", "Conca de Barberà", "Garraf", "Garrigues", "Garrotxa", "Gironès", "Maresme", "Moianès", "Montsià", "Noguera", "Osona", "Pallars Jussà", "Pallars Sobirà", "Pla d’Urgell", "Pla de l’Estany", "Priorat", "Ribera d’Ebre", "Ripollès", "Segarra", "Segrià", "Selva", "Solsonès", "Tarragonès", "Terra Alta", "Urgell", "Vallès Occidental", "Vallès Oriental"];
+const rcfg=()=>IDX.radar&&IDX.radar.url&&IDX.radar.key?IDX.radar:null;
+const rhead=c=>({apikey:c.key,Authorization:"Bearer "+c.key,"Content-Type":"application/json"});
+const rurl=(c,p)=>c.url.replace(/\/+$/,"")+p;
+async function radarSend(rec){const c=rcfg();if(!c)throw new Error("sense servidor");const r=await fetch(rurl(c,"/rest/v1/reports"),{method:"POST",headers:Object.assign(rhead(c),{Prefer:"return=minimal"}),body:JSON.stringify(rec)});if(!r.ok)throw new Error("HTTP "+r.status)}
+async function radarRpc(days,comarca){const c=rcfg();if(!c)throw new Error("sense servidor");const r=await fetch(rurl(c,"/rest/v1/rpc/radar"),{method:"POST",headers:rhead(c),body:JSON.stringify({p_comarca:comarca||null,p_days:days})});if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+function radarCache(){try{return JSON.parse(localStorage.getItem("hortradar")||"null")}catch(e){return null}}
+async function radarRefresh(){if(!rcfg())return false;const t=today(),d0=diff(t.slice(0,4)+"-01-01",t)+1;
+ try{const[pl,co]=await Promise.all([radarRpc(14),radarRpc(d0)]);try{localStorage.setItem("hortradar",JSON.stringify({t:Date.now(),pl:pl.filter(x=>x.kind=="plaga"),co:co.filter(x=>x.kind=="collita")}))}catch(e){}return true}catch(e){return false}}
+function radarCropFor(b,pest){const p=PESTS.find(x=>x.n==pest),m=(b.crops||[]).filter(c=>c.sown).find(c=>p&&(p.f=="*"||p.f.includes(FAM[c.crop])));return m?m.crop:null}
+function radarConfirm(rec){const lab=rec.kind=="plaga"?"Plaga":"Primera collita";
+ const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 22px var(--ser)">Avisar el radar?</b><button class="b" id="rx" aria-label="Tanca">${ic("x",16)}</button></div>
+ <div class="mu">Això és exactament el que s’enviarà, de manera anònima:</div>
+ <div class="cr"><div class="hist"><span>Tipus</span><b>${lab}</b></div>${rec.pest?`<div class="hist"><span>Plaga</span><b>${esc(rec.pest)}</b></div>`:""}${rec.crop?`<div class="hist"><span>Cultiu</span><b>${esc(rec.crop)}</b></div>`:""}${rec.sev!=null?`<div class="hist"><span>Intensitat</span><b>${LVI[rec.sev]}</b></div>`:""}<div class="hist"><span>Comarca</span><b>${esc(rec.comarca)}</b></div><div class="hist"><span>Data</span><b>${fmt(rec.obs_date)}</b></div></div>
+ <div class="mu">No s’envia res més: ni el teu nom, ni la ubicació exacta, ni fotos. Un cop enviat, l’avís no es pot esborrar perquè és anònim.</div>
+ <label class="row" style="gap:10px"><input type="checkbox" id="rno" style="min-height:0;width:22px;height:22px"> No m’ho tornis a preguntar</label>
+ <div class="row"><button class="b p g1" id="rok" style="justify-content:center">Envia l’avís</button></div><div class="row"><button class="b g1" id="rcx" style="justify-content:center">No, gràcies</button></div>`);
+ const key=rec.kind+"|"+(rec.pest||rec.crop)+"|"+rec.comarca,mark=()=>{S.rsent=S.rsent||{};S.rsent[key]=today();save()};
+ o.querySelector("#rx").onclick=closeOv;
+ o.querySelector("#rcx").onclick=()=>{if(o.querySelector("#rno").checked){IDX.radarAsk=false;saveIdx()}mark();closeOv()};
+ o.querySelector("#rok").onclick=()=>{if(o.querySelector("#rno").checked){IDX.radarAsk=false;saveIdx()}closeOv();
+  return radarSend(rec).then(()=>{mark();toast("Avís enviat. Gràcies!");return radarRefresh().then(()=>{if(tab=="rain")render()})}).catch(()=>toast("No s’ha pogut enviar (sense connexió?)"))}}
+function radarOffer(kind,d){if(S.demo||!IDX.radarOn||!rcfg()||IDX.radarAsk===false)return false;
+ if(!S.comarca){toast("Tria la comarca a Configuració per participar al radar");return false}
+ S.rsent=S.rsent||{};const key=kind+"|"+(d.pest||d.crop)+"|"+S.comarca;if(S.rsent[key]&&diff(S.rsent[key],today())<7)return false;
+ const rec={kind,comarca:S.comarca,obs_date:today()};if(kind=="plaga"){rec.pest=d.pest;rec.sev=d.sev;if(d.crop)rec.crop=d.crop}else rec.crop=d.crop;
+ radarConfirm(rec);return true}
+function radarManual(kind){if(S.demo){toast("L’hort demo no envia avisos al radar");return}if(!S.comarca){toast("Tria primer la comarca a Configuració");return}
+ const cs=[...new Set(S.beds.flatMap(b=>(b.crops||[]).map(c=>c.crop)))],all=CN.filter(n=>n!="Altre");
+ const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 22px var(--ser)">${kind=="plaga"?"Comunica una plaga":"Comunica una primera collita"}</b><button class="b" id="mx" aria-label="Tanca">${ic("x",16)}</button></div>
+ ${kind=="plaga"?`<div class="row"><select id="mp" class="g1">${PESTS.map((p,i)=>`<option value="${i}">${esc(p.n)}</option>`).join("")}</select></div><div class="row"><select id="ms"><option value="0">Lleu</option><option value="1" selected>Mitjana</option><option value="2">Forta</option></select><select id="mc" class="g1"><option value="">Cultiu (opcional)</option>${cs.map(n=>`<option>${esc(n)}</option>`).join("")}</select></div>`
+ :`<div class="row"><select id="mc" class="g1">${(cs.length?cs:all).map(n=>`<option>${esc(n)}</option>`).join("")}</select></div>`}
+ <div class="row"><button class="b p g1" id="mok" style="justify-content:center">Continua</button></div>`);
+ o.querySelector("#mx").onclick=closeOv;
+ o.querySelector("#mok").onclick=()=>{const rec={kind,comarca:S.comarca,obs_date:today()};
+  if(kind=="plaga"){rec.pest=PESTS[+o.querySelector("#mp").value].n;rec.sev=+o.querySelector("#ms").value;const c=o.querySelector("#mc").value;if(c)rec.crop=c}else rec.crop=o.querySelector("#mc").value;
+  radarConfirm(rec)}}
+function radarAlerts(out,items){const r=radarCache();if(!IDX.radarOn||!r||!S.comarca||Date.now()-r.t>3*864e5)return;
+ (r.pl||[]).filter(x=>x.comarca==S.comarca&&x.n>=3).forEach(x=>{const p=PESTS.find(q=>q.n==x.item),cs=[...new Set(items.filter(i=>p&&(p.f=="*"||p.f.includes(FAM[i.c.crop]))).map(i=>i.c.crop))];
+  out.push({k:x.sev_max==2?"e":"w",t:`Radar de la comarca: ${x.item} actiu (${x.n} avisos en 14 dies).${cs.length?" Revisa "+cs.join(", ")+".":""}`})})}
+function radarCard(){const c=rcfg(),r=radarCache();let h='<div class="card"><b>Radar comunitari</b>';
+ if(!c)return h+'<div class="mu" style="margin-top:6px">El radar encara no està disponible en aquesta versió de l’app.</div></div>';
+ if(S.demo)return h+'<div class="mu" style="margin-top:6px">L’hort demo no participa al radar: els seus avisos serien d’exemple.</div></div>';
+ if(!IDX.radarOn)return h+'<div class="mu" style="margin:6px 0 8px">Avisos anònims de plagues i de primeres collites a Catalunya. És opcional.</div><div class="row"><button class="b p" data-rgo="cfg">Participa-hi des de Configuració</button></div></div>';
+ if(!S.comarca)return h+'<div class="mu" style="margin:6px 0 8px">Tria la comarca d’aquest hort per veure el radar.</div><div class="row"><button class="b p" data-rgo="cfg">Tria la comarca</button></div></div>';
+ const pl=(r&&r.pl)||[],co=(r&&r.co)||[],mine=pl.filter(x=>x.comarca==S.comarca).sort((a,b)=>b.n-a.n),oth=pl.filter(x=>x.comarca!=S.comarca).sort((a,b)=>b.n-a.n).slice(0,5);
+ const myc=new Set(S.beds.flatMap(b=>(b.crops||[]).map(c=>c.crop))),yr=today().slice(0,4);
+ const fh=co.filter(x=>x.comarca==S.comarca&&(x.first_date||"").slice(0,4)==yr).sort((a,b)=>a.first_date<b.first_date?-1:1);
+ const sv=x=>x.sev_max==2?"forta":x.sev_max==1?"mitjana":"lleu";
+ h+=`<div class="mu" style="margin:4px 0 8px">${esc(S.comarca)} · ${r?"actualitzat "+new Date(r.t).toLocaleString("ca",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"encara sense dades"}</div>
+ <b style="font-size:15px">Plagues actives a la comarca (14 dies)</b>${mine.length?mine.map(x=>`<div class="hist"><span>${esc(x.item)}</span><span><span class="tag">${x.n} avisos</span> <span class="mu">${sv(x)}</span></span></div>`).join(""):'<div class="mu">Cap plaga amb prou avisos (en calen 3 o més per mostrar-la).</div>'}
+ ${oth.length?`<div class="mu" style="margin-top:8px">A altres comarques</div>${oth.map(x=>`<div class="hist"><span>${esc(x.item)} <span class="mu">· ${esc(x.comarca)}</span></span><span class="tag">${x.n}</span></div>`).join("")}`:""}
+ <b style="font-size:15px;display:block;margin-top:12px">Primeres collites de l’any a la comarca</b>${fh.length?fh.map(x=>`<div class="hist"><span>${ico(x.item,18)} ${esc(x.item)}${myc.has(x.item)?' <span class="tag">el teu hort</span>':""}</span><span>${fmt(x.first_date)} <span class="mu">· ${x.n}</span></span></div>`).join(""):'<div class="mu">Encara no hi ha primeres collites avisades aquest any.</div>'}
+ <div class="row" style="margin-top:10px"><button class="b" id="rdr">Actualitza</button><button class="b" id="rdp">Comunica una plaga</button><button class="b" id="rdh">Primera collita</button></div></div>`;
+ return h}
+function radarBindCel(){m.querySelectorAll("[data-rgo]").forEach(e=>e.onclick=()=>{tab=e.dataset.rgo;render()});
+ const a=$("#rdr");if(a)a.onclick=()=>{toast("Actualitzant el radar…");radarRefresh().then(ok=>{toast(ok?"Radar actualitzat":"No s’ha pogut connectar");if(ok&&tab=="rain")render()})};
+ const b=$("#rdp");if(b)b.onclick=()=>radarManual("plaga");const c=$("#rdh");if(c)c.onclick=()=>radarManual("collita");
+ const ch=radarCache();if(IDX.radarOn&&rcfg()&&S.comarca&&(!ch||Date.now()-ch.t>216e5))radarRefresh().then(ok=>{if(ok&&tab=="rain")render()})}
+function radarCfgHtml(){const c=rcfg();return `<div class="card"><b>Radar comunitari (opcional i anònim)</b><div class="mu" style="margin:6px 0 8px">Si vols, pots avisar quan detectes una plaga o fas la primera collita d’un cultiu a la teva comarca, i veure què passa als voltants. Només s’envia: el tipus d’avís, la plaga o el cultiu, la intensitat, la comarca i la data. Mai el teu nom, la ubicació exacta ni fotos. Un cop enviat, un avís no es pot esborrar perquè és anònim. Sempre et demanarem confirmació abans d’enviar res.</div>
+ ${c?`<div class="row"><button class="b${IDX.radarOn?" p":""}" id="rdon">${IDX.radarOn?"Participo al radar":"Vull participar-hi"}</button></div><div class="row"><label>Comarca d’aquest hort</label><select id="rdc" class="g1"><option value="">Tria la comarca…</option>${COMARQUES.map(x=>`<option${S.comarca==x?" selected":""}>${esc(x)}</option>`).join("")}</select></div>`:'<div class="v vw">El radar encara no té servidor. Quan l’administrador l’activi, podràs participar-hi.</div>'}
+ <details style="margin-top:10px"><summary class="mu" style="cursor:pointer">Administrador: servidor del radar</summary><div class="row"><input id="rdu" class="g1" placeholder="Adreça del servidor (https://…supabase.co)" value="${esc(c?c.url:"")}"></div><div class="row"><input id="rdk" class="g1" placeholder="Clau pública (anon)" value="${esc(c?c.key:"")}"></div><div class="row"><button class="b" id="rds">Desa i prova la connexió</button></div><div class="mu" id="rdm"></div></details></div>`}
+function radarBind(){const on=$("#rdon");if(on)on.onclick=()=>{IDX.radarOn=!IDX.radarOn;saveIdx();rCfg()};
+ const cs=$("#rdc");if(cs)cs.onchange=()=>{S.comarca=cs.value||null;save()};
+ const sv=$("#rds");if(sv)sv.onclick=async()=>{const u=$("#rdu").value.trim(),k=$("#rdk").value.trim();IDX.radar=u&&k?{url:u,key:k}:null;saveIdx();const mm=$("#rdm");
+  if(!rcfg()){mm.textContent="Desat. Cap servidor configurat.";return}mm.textContent="Provant…";mm.textContent=(await radarRefresh())?"Connexió correcta.":"No s’ha pogut connectar. Revisa l’adreça i la clau, i que hagis executat l’SQL."}}
 function cropOpts(){if(csort!="f")return CN.map(k=>`<option>${esc(k)}</option>`).join("");
  const g={};CN.forEach(n=>{const f=n=="Altre"?"Altres":(CROPS[n][3]||"Altres");(g[f]=g[f]||[]).push(n)});
  return Object.keys(g).sort((a,b)=>a.localeCompare(b,"ca")).map(f=>`<optgroup label="${esc(f)}">${g[f].map(k=>`<option>${esc(k)}</option>`).join("")}</optgroup>`).join("")}
@@ -1015,10 +1082,10 @@ function harvestDone(b,i){const c=b.crops[i];if(!c)return;
  const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 21px var(--ser)">Collita de ${esc(c.crop)}</b><button class="b" id="hx" aria-label="Tanca">${ic("x",16)}</button></div><div class="mu">Apunta quant has collit (opcional) per veure el balanç de la temporada.</div><div class="row"><input type="number" id="hq" min="0" step="0.1" inputmode="decimal" placeholder="Quantitat" style="width:130px"><select id="hu"><option value="kg">kg</option><option value="g">g</option><option value="u">unitats</option></select></div><label class="row" style="gap:10px"><input type="checkbox" id="hl" style="min-height:0;width:22px;height:22px"> Era l’última collita: retira el cultiu del bancal</label><div class="row"><button class="b p g1" id="hok" style="justify-content:center">Desa la collita</button></div>`);
  o.querySelector("#hx").onclick=closeOv;
  o.querySelector("#hok").onclick=()=>{const q=parseFloat(o.querySelector("#hq").value);harvestSave(b,i,isNaN(q)?null:q,o.querySelector("#hu").value,o.querySelector("#hl").checked);closeOv()}}
-function harvestSave(b,i,q,u,last){const c=b.crops[i];if(!c)return;c.id=c.id||uid();const e={k:uid(),t:"c",d:today(),n:c.crop,ci:c.id,a:Math.round(cropAreaNow(b,c)*100)/100};if(q!=null&&q>=0){e.q=q;e.u=u}(b.log=b.log||[]).push(e);
+function harvestSave(b,i,q,u,last){const c=b.crops[i];if(!c)return;const cname=c.crop,firstYr=!S.beds.some(bb=>(bb.log||[]).some(x=>x.t=="c"&&x.n==cname&&(x.d||"").slice(0,4)==today().slice(0,4)));c.id=c.id||uid();const e={k:uid(),t:"c",d:today(),n:c.crop,ci:c.id,a:Math.round(cropAreaNow(b,c)*100)/100};if(q!=null&&q>=0){e.q=q;e.u=u}(b.log=b.log||[]).push(e);
  if(last){b.log.push({k:uid(),t:"h",d:today(),n:c.crop,s:c.sown,m:c.m||"s"});dropCells(b,c.id);b.crops.splice(i,1);toast(c.crop+" collit i retirat")}
  else{c.snz=add(today(),7);toast("Collita apuntada; avís silenciat 7 dies")}
- save();render()}
+ save();render();if(firstYr)radarOffer("collita",{crop:cname})}
 function harvStats(y){const R={};S.beds.forEach(b=>(b.log||[]).forEach(e=>{if(e.t!="c"||(e.d||"").slice(0,4)!=String(y))return;const r=R[e.n]=R[e.n]||{kg:0,u:0,n:0,ar:{}};r.n++;if(e.q!=null){if(e.u=="u")r.u+=e.q;else r.kg+=e.u=="g"?e.q/1000:e.q}if(e.a)r.ar[b.id+"|"+(e.ci||"")]=e.a}));
  return Object.keys(R).map(n=>{const r=R[n];return{n,kg:r.kg,u:r.u,ev:r.n,ar:Object.values(r.ar).reduce((a,v)=>a+v,0)}}).sort((a,b)=>b.kg-a.kg)}
 const n2=x=>(Math.round(x*100)/100).toString().replace(".",",");
@@ -1124,11 +1191,12 @@ function rRain(){
  ${S.demo?'<div class="mu">Hort demo: el temps és d’exemple.</div>':wxMsg?`<div class="mu">${wxMsg}</div>`:S.wx?`<div class="mu">Dades Open-Meteo actualitzades a les ${new Date(S.wx.t).toTimeString().slice(0,5)}</div>`:""}</div>
  ${fc.length?`<div class="card"><b>Previsió</b>${fc.map((x,i)=>{const k=wxKey(x.wc,x.mm,false);return `<div class="fr">${wxi(k,38)}<div class="g1"><div><b>${dn(x,i)}</b> <span class="mu">${fmt(x.d)}</span></div><div class="mu">${WXL[k]}${x.mm>=.5?" · "+nm(x.mm)+" mm":""}${x.pp!=null?" · "+x.pp+"%":""}</div></div><div style="text-align:right"><div><b>${Math.round(x.tx)}°</b> <span class="mu">${Math.round(x.tn)}°</span></div><div class="mu">${moonSvg(x.d,15)}</div></div></div>`}).join("")}</div>`:""}
  ${moonCard(t)}
+ ${radarCard()}
  <details class="card"><summary>Pluja dels últims 14 dies</summary>${past.map(([d,x])=>`<div class="hist"><span>${x?LI[x.lv]:"·"} ${fmt(d)}</span><span>${x?LV[x.lv]+(x.man?" (manual)":" · "+nm(x.mm)+" mm"):"sense dades"} ${moonSvg(d,14)}</span></div>`).join("")}</details>
  <details class="card"><summary>Anota la pluja a mà</summary><div class="mu">Si has mesurat la pluja tu mateix, preval sobre la dada automàtica.</div>
  <div class="row"><input type="date" id="rd" value="${t}"><button class="b" data-rl="0">${wxi("sol",20)} Gens</button><button class="b" data-rl="1">${wxi("plug",20)} Poca</button><button class="b" data-rl="2">${wxi("pluja",20)} Molta</button></div>
  ${man.map(x=>`<div class="hist"><span>${LI[x.lv]} ${LV[x.lv]} · ${fmt(x.d)}</span><button data-rr="${x.k}">${ic("x",14)}</button></div>`).join("")}</details>`;
- $("#wx").onclick=fetchWx;
+ $("#wx").onclick=fetchWx;radarBindCel();
  m.querySelectorAll("[data-rl]").forEach(e=>e.onclick=()=>{const d=$("#rd").value||t;S.rain=S.rain.filter(x=>x.d!=d);S.rain.push({k:uid(),d,lv:+e.dataset.rl});save();render()});
  m.querySelectorAll("[data-rr]").forEach(e=>e.onclick=()=>{S.rain=S.rain.filter(x=>x.k!=e.dataset.rr);save();render()})}
 /* ---- Clima, GDD, alertes, agenda i calendari de plantació ---- */
@@ -1217,6 +1285,7 @@ function alerts(){const t=today(),out=[];
   if(st.i==4)out.push({k:"g",t:`Punt òptim de collita: ${c.crop} (${b.name})${rs?". Cull abans que plogui.":"."}`,act});
   else if(st.i==5)out.push({k:"w",t:`${c.crop} (${b.name}) ha passat el punt: cull-ho aviat per evitar espigolament o pèrdua de qualitat.`,act});
   else if(st.harv){const dd=diff(t,st.harv);if(dd>0&&dd<=3)out.push({k:"g",t:`${c.crop} (${b.name}): collita en ${dd} ${dd==1?"dia":"dies"} (${fmt(st.harv)}).`,act})}});
+ radarAlerts(out,items);
  const o={e:0,w:1,g:2,i:3};return out.sort((a,b)=>o[a.k]-o[b.k])}
 function updBadge(){const e=document.getElementById("bdg");if(!e)return;let n=0;try{n=alerts().filter(a=>a.k!="i").length}catch(x){}e.textContent=n||"";e.hidden=!n}
 function notify(){try{if(typeof Notification=="undefined"||Notification.permission!="granted"||S.nd==today())return;
@@ -1282,6 +1351,7 @@ function rHar(){const t=today(),al=alerts(),pl=plan(),AC={e:"v v-1",w:"v vw",g:"
 function rCfg(){
  m.innerHTML=`<div class="card"><b>Els meus horts</b><div class="mu" style="margin:4px 0 8px">Pots tenir diversos horts i canviar de l’un a l’altre tocant el nom de dalt de tot.</div><div class="row"><button class="b p" id="mg">Gestiona els horts</button><button class="b" id="mt">Com funciona l’app</button></div></div>
  <div class="card"><b>Visibilitat</b><div class="mu" style="margin:4px 0 8px">Pensat per usar el mòbil al sol de ple dia: més contrast i lletra més gran. També el trobes al botó de dalt a la dreta.</div><div class="row"><button class="b${IDX.hc?" p":""}" id="hc2">${IDX.hc?"Alt contrast: activat":"Activa l’alt contrast"}</button></div></div>
+ ${radarCfgHtml()}
  <div class="card"><b>Dimensions de l’hort</b>
  <div class="row"><label>Amplada (m)</label><input type="number" id="gw" step="0.5" min="1" max="200" value="${G().w}" style="width:80px"><label>Llargada (m)</label><input type="number" id="gh" step="0.5" min="1" max="200" value="${G().h}" style="width:80px"></div>
  <div class="mu">Els bancals es mesuren en metres dins d’aquest espai. Si l’encongeixes, els bancals que hi sobrin s’ajusten.</div></div>
@@ -1305,7 +1375,7 @@ function rCfg(){
   try{const j=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=ca&name="+encodeURIComponent(q))).json();geo=j.results||[];if(!geo.length)alert("No s’ha trobat cap lloc.")}catch(e){alert("No s’ha pogut cercar.")}rCfg()};
  m.querySelectorAll("[data-gi]").forEach(e=>e.onclick=()=>{const x=geo[+e.dataset.gi];pick(x.name+(x.admin1?", "+x.admin1:""),x.latitude,x.longitude)});
  $("#gps").onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>pick("La meva ubicació",p.coords.latitude,p.coords.longitude),()=>alert("No s’ha pogut obtenir la ubicació.")):alert("Aquest navegador no ho permet.");
- $("#mg").onclick=openGardens;$("#mt").onclick=()=>openTour(0);$("#hc2").onclick=()=>{toggleHc();rCfg()};
+ $("#mg").onclick=openGardens;$("#mt").onclick=()=>openTour(0);$("#hc2").onclick=()=>{toggleHc();rCfg()};radarBind();
  $("#ex").onclick=doBackup;
  $("#nt").onclick=async()=>{if(typeof Notification=="undefined"){alert("Aquest navegador no admet notificacions.");return}const r=await Notification.requestPermission();toast(r=="granted"?"Avisos activats":"Avisos no activats");if(r=="granted"){S.nd="";notify()}};
  $("#cl").onclick=async()=>{S.clim=null;await fetchWx()};
@@ -1408,7 +1478,7 @@ function wireMap(){
  m.querySelectorAll("[data-cp]").forEach(e=>e.onclick=()=>{b.crops[+e.dataset.cp].sown=today();save();render()});
  m.querySelectorAll("[data-cs]").forEach(e=>e.onchange=()=>{b.crops[+e.dataset.cs].sown=e.value;save();render()});
  m.querySelectorAll("[data-cy]").forEach(e=>e.onchange=()=>{b.crops[+e.dataset.cy].days=e.value;save();render()});
- m.querySelectorAll("[data-lg]").forEach(e=>e.onclick=()=>{const t=e.dataset.lg;(b.log=b.log||[]).push({k:uid(),t,d:$("#ld").value||today(),n:(t=="t"||t=="f")?$("#tn").value:"",...(t=="t"&&$("#pp").value!==""?{p:PESTS[+$("#pp").value].n,i:+$("#pi").value}:{})});save();render()});
+ m.querySelectorAll("[data-lg]").forEach(e=>e.onclick=()=>{const t=e.dataset.lg,pe=(t=="t"&&$("#pp")&&$("#pp").value!=="")?{p:PESTS[+$("#pp").value].n,i:+$("#pi").value}:null;(b.log=b.log||[]).push({k:uid(),t,d:$("#ld").value||today(),n:(t=="t"||t=="f")?$("#tn").value:"",...(t=="t"&&$("#pp").value!==""?{p:PESTS[+$("#pp").value].n,i:+$("#pi").value}:{})});save();render();if(pe)radarOffer("plaga",{pest:pe.p,sev:pe.i,crop:radarCropFor(b,pe.p)})});
  m.querySelectorAll("[data-rm]").forEach(e=>e.onclick=()=>{b.log=b.log.filter(x=>x.k!=e.dataset.rm);save();render()});
  $("#del").onclick=()=>{if(confirm("Eliminar "+b.name+"?")){fPurge(x=>x.g==IDX.cur&&x.b==b.id);S.beds=S.beds.filter(x=>x!=b);sel=null;save();render()}}}
 document.querySelectorAll("nav button").forEach(e=>e.onclick=()=>{tab=e.dataset.t;if(tab=="cat")copen=null;render()});
