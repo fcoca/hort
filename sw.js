@@ -1,5 +1,5 @@
-const V="hort-v2",IMG="hort-img",FILES=["./","index.html","manifest.json","icon-192.png","icon-512.png"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)));self.skipWaiting()});
+const V="hort-v4",IMG="hort-img",CORE=["./","index.html","manifest.json"],OPT=["icon-192.png","icon-512.png","icon-maskable-512.png","icon-180.png"];
+self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE).then(()=>Promise.all(OPT.map(f=>c.add(f).catch(()=>{}))))));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x!==IMG).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{
   const r=e.request,u=new URL(r.url);
