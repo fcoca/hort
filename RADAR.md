@@ -1,5 +1,11 @@
 # Radar comunitari: com activar-lo
 
+> **Aquest desplegament ja té el servidor integrat.** L'adreça del projecte
+> Supabase «Radar Hort» i la clau publicable ja venen dins del codi de
+> l'app (`index.html`, constant `RSERV`), així que els usuaris no han de
+> configurar res. Els passos 1–6 següents només calen si es vol muntar un
+> servidor nou des de zero.
+
 El radar permet que les persones que ho vulguin avisin, **de manera anònima**, quan detecten una plaga o fan la primera collita d’un cultiu a la seva comarca, i que tothom vegi què passa als voltants.
 
 Una app que només viu al mòbil no pot compartir res amb ningú, així que cal **un petit servidor**. Aquí fem servir Supabase, que és gratuït per a un ús com aquest i es munta des d’una pàgina web, sense instal·lar res.

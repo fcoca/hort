@@ -67,8 +67,10 @@ create table if not exists public.reports (
 create index if not exists reports_lookup_idx on public.reports (kind, comarca, created_at);
 
 -- 2) Proteccions bàsiques contra abusos (no substitueixen la moderació).
+--    Cal security definer: el trigger compta files interns i l'usuari anònim
+--    no té permís de lectura sobre la taula.
 create or replace function public.reports_guard() returns trigger
-language plpgsql as $$
+language plpgsql security definer set search_path = '' as $$
 begin
   -- la data observada ha de ser recent
   if new.obs_date < current_date - 10 or new.obs_date > current_date + 1 then
@@ -100,6 +102,8 @@ create policy "avisos anonims" on public.reports
   for insert to anon, authenticated with check (true);
 revoke all on public.reports from anon, authenticated;
 grant insert on public.reports to anon, authenticated;
+-- la columna id és identity: cal permís sobre la seqüència per a enviar avisos
+grant usage on sequence public.reports_id_seq to anon, authenticated;
 
 -- 4) Resum agregat que llegeix l'app.
 --    Les plagues només es mostren quan hi ha 3 avisos o més a la mateixa
