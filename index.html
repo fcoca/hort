@@ -660,7 +660,7 @@ async function fetchWx(){
  try{const u=`https://api.open-meteo.com/v1/forecast?latitude=${S.loc.lat}&longitude=${S.loc.lon}&daily=precipitation_sum,precipitation_probability_max,temperature_2m_max,temperature_2m_min,weather_code&current=temperature_2m,weather_code,is_day,wind_speed_10m&past_days=31&forecast_days=7&timezone=auto`;
   const j=await(await fetch(u)).json(),t=today();if(IDX.cur!=gid)return;
   const days=j.daily.time.map((d,i)=>({d,mm:j.daily.precipitation_sum[i]||0,pp:j.daily.precipitation_probability_max[i],tx:j.daily.temperature_2m_max[i],tn:j.daily.temperature_2m_min[i],wc:j.daily.weather_code?j.daily.weather_code[i]:null}));
-  days.forEach(x=>{if(x.d<=t){S.mm[x.d]=x.mm;if(x.tn!=null&&x.tx!=null)S.tm[x.d]=[x.tn,x.tx]}});S.wx={t:Date.now(),days,cur:j.current?{tp:j.current.temperature_2m,wc:j.current.weather_code,day:j.current.is_day,wd:j.current.wind_speed_10m}:null};wxMsg="";save();await fetchExtra()}
+  days.forEach(x=>{if(x.d<=t){S.mm[x.d]=x.mm;if(x.tn!=null&&x.tx!=null)S.tm[x.d]=[x.tn,x.tx]}});S.wx={t:Date.now(),days,cur:j.current?{tp:j.current.temperature_2m,wc:j.current.weather_code,day:j.current.is_day,wd:j.current.wind_speed_10m}:null};wxMsg="";save();await xApply();await fetchExtra()}
  catch(e){wxMsg="No s’ha pogut connectar. Es mostren les últimes dades guardades."}
  render()}
 
@@ -1170,6 +1170,55 @@ function radarManual(kind){if(S.demo){toast("L’hort demo no envia avisos al ra
  o.querySelector("#mok").onclick=()=>{const rec={kind,comarca:S.comarca,obs_date:today()};
   if(kind=="plaga"){rec.pest=PESTS[+o.querySelector("#mp").value].n;rec.sev=+o.querySelector("#ms").value;const c=o.querySelector("#mc").value;if(c)rec.crop=c}else rec.crop=o.querySelector("#mc").value;
   radarConfirm(rec)}}
+/* ---- Incidències pròpies (Supabase, compte anònim) + mapa ---- */
+const AUTHK="hortauth";let INC=null,INCT=0;
+function incSess(){try{return JSON.parse(localStorage.getItem(AUTHK)||"null")}catch(e){return null}}
+async function incToken(){const c=RSERV,h={apikey:c.key,"Content-Type":"application/json"};let s=incSess(),j=null;
+ if(s&&s.at&&s.exp>Date.now()/1000+60)return s.at;
+ if(s&&s.rt){const r=await fetch(rurl(c,"/auth/v1/token?grant_type=refresh_token"),{method:"POST",headers:h,body:JSON.stringify({refresh_token:s.rt})});if(r.ok)j=await r.json();else if(r.status>=500)throw new Error("auth "+r.status)}
+ if(!j){const r=await fetch(rurl(c,"/auth/v1/signup"),{method:"POST",headers:h,body:"{}"});if(!r.ok)throw new Error("auth "+r.status);j=await r.json()}
+ s={at:j.access_token,rt:j.refresh_token,exp:Math.floor(Date.now()/1000)+(j.expires_in||3600)};
+ try{localStorage.setItem(AUTHK,JSON.stringify(s))}catch(e){}return s.at}
+async function incApi(method,qs,body){const t=await incToken(),c=RSERV;
+ const r=await fetch(rurl(c,"/rest/v1/incidencies"+(qs||"")),{method,headers:{apikey:c.key,Authorization:"Bearer "+t,"Content-Type":"application/json",Prefer:"return=representation"},body:body?JSON.stringify(body):undefined});
+ if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+const incLoad=()=>incApi("GET","?select=*&order=created_at.desc&limit=500").then(r=>{INC=r;return r});
+const incErr=e=>/auth 4/.test(e.message)?"El servidor no té activats els accessos anònims":"No s’ha pogut connectar";
+function incReady(){if(incSess())return true;return confirm("Per desar incidències es crearà un compte anònim al servidor (sense nom ni correu). Només tu veuràs les teves incidències. Vols continuar?")}
+function incCard(){let h='<div class="card"><b>Les meves incidències</b>';
+ if(S.demo)return h+'<div class="mu" style="margin-top:6px">L’hort demo no desa incidències.</div></div>';
+ h+='<div class="mu" style="margin:6px 0 8px">Apunta les plagues i problemes que veus i consulta’ls en un mapa. Es desen en un compte anònim del servidor i només els veus tu.</div>';
+ if(INC&&INC.length)h+=INC.slice(0,5).map(x=>`<div class="hist"><span>${esc(x.titol)}${x.cultiu_afectat?' <span class="mu">· '+esc(x.cultiu_afectat)+'</span>':""}</span><span><span class="mu">${fmt(x.created_at.slice(0,10))}</span> <button data-ind="${esc(x.id)}" aria-label="Esborra">${ic("x",14)}</button></span></div>`).join("");
+ else if(INC)h+='<div class="mu">Encara no tens cap incidència.</div>';
+ return h+'<div class="row" style="margin-top:10px"><button class="b p" id="inn">Afegeix incidència</button><button class="b" id="inm">Mostra el mapa</button></div><div class="mu" style="margin-top:6px;font-size:13px">En obrir el mapa es descarreguen peces d’OpenStreetMap: el seu servidor veurà la teva IP.</div></div>'}
+function incBind(){const a=$("#inn");if(a)a.onclick=()=>{if(incReady())incForm()};
+ const b=$("#inm");if(b)b.onclick=()=>{if(!incReady())return;(INC?Promise.resolve():incLoad()).then(incMap).catch(e=>toast(incErr(e)))};
+ m.querySelectorAll("[data-ind]").forEach(e=>e.onclick=()=>{if(!confirm("Esborrar aquesta incidència?"))return;incApi("DELETE","?id=eq."+encodeURIComponent(e.dataset.ind)).then(()=>{INC=INC.filter(x=>x.id!=e.dataset.ind);render()}).catch(x=>toast(incErr(x)))});
+ if(INC===null&&!S.demo&&incSess()&&Date.now()-INCT>6e4){INCT=Date.now();incLoad().then(()=>{if(tab=="rain")render()}).catch(()=>{})}}
+function incForm(){const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 22px var(--ser)">Nova incidència</b><button class="b" id="ix" aria-label="Tanca">${ic("x",16)}</button></div>
+ <div class="row"><input id="it" class="g1" maxlength="120" placeholder="Títol (p. ex. Pugó a les mongetes)"></div>
+ <div class="row"><select id="ip" class="g1"><option value="">Tipus de plaga (opcional)</option>${PESTS.map(p=>`<option>${esc(p.n)}</option>`).join("")}</select></div>
+ <div class="row"><select id="ic2" class="g1"><option value="">Cultiu afectat (opcional)</option>${CN.filter(n=>n!="Altre").map(n=>`<option>${esc(n)}</option>`).join("")}</select></div>
+ <div class="row"><textarea id="id" class="g1" rows="3" maxlength="2000" placeholder="Descripció (opcional)"></textarea></div>
+ <div class="row"><input id="iu" class="g1" inputmode="url" placeholder="Enllaç a una foto, https://… (opcional)"></div>
+ <div class="row"><select id="il" class="g1">${S.loc?'<option value="h">Ubicació de l’hort</option>':""}<option value="g">La meva ubicació ara (GPS)</option><option value="n">Sense ubicació</option></select></div>
+ <div class="mu">Es desa al teu compte anònim: títol, descripció, plaga, cultiu, enllaç de la foto i les coordenades triades. Mai el teu nom.</div>
+ <div class="row"><button class="b p g1" id="iok" style="justify-content:center">Desa la incidència</button></div>`);
+ o.querySelector("#ix").onclick=closeOv;
+ o.querySelector("#iok").onclick=async()=>{const v=s=>o.querySelector(s).value.trim(),titol=v("#it");if(!titol){toast("Posa un títol");return}
+  const url=v("#iu");if(url&&!/^https:\/\//i.test(url)){toast("L’enllaç ha de començar per https://");return}
+  let lat=null,lon=null;const lm=o.querySelector("#il").value;
+  try{if(lm=="h"&&S.loc){lat=S.loc.lat;lon=S.loc.lon}else if(lm=="g"){const p=await new Promise((ok,ko)=>navigator.geolocation.getCurrentPosition(ok,ko,{enableHighAccuracy:true,timeout:15000}));lat=p.coords.latitude;lon=p.coords.longitude}}catch(e){toast("No he pogut obtenir la ubicació");return}
+  const rec={titol,descripcio:v("#id")||null,tipus_plaga:v("#ip")||null,cultiu_afectat:v("#ic2")||null,url_foto:url||null,latitud:lat,longitud:lon};
+  try{const r=await incApi("POST","",rec);INC=[r[0]].concat(INC||[]);closeOv();toast("Incidència desada");if(tab=="rain")render()}catch(e){toast(incErr(e))}}}
+function incLeaflet(){if(window.L)return Promise.resolve(window.L);return new Promise((ok,ko)=>{const l=document.createElement("link");l.rel="stylesheet";l.href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";document.head.appendChild(l);const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";s.onload=()=>ok(window.L);s.onerror=ko;document.head.appendChild(s)})}
+function incMap(){const pts=(INC||[]).filter(x=>x.latitud!=null&&x.longitud!=null);
+ const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 22px var(--ser)">Mapa d’incidències</b><button class="b" id="mx2" aria-label="Tanca">${ic("x",16)}</button></div><div id="imap" style="height:58vh;min-height:300px;border-radius:8px;margin-top:10px"></div><div class="mu" style="margin-top:6px">${pts.length?pts.length+(pts.length==1?" incidència amb ubicació":" incidències amb ubicació"):"Cap incidència té ubicació encara."}</div>`);
+ o.querySelector("#mx2").onclick=closeOv;
+ incLeaflet().then(L=>{const mp=L.map("imap");L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(mp);const bs=[];
+  pts.forEach(x=>{const ll=[x.latitud,x.longitud];bs.push(ll);L.circleMarker(ll,{radius:9,color:"#6b2e14",weight:2,fillColor:"#b5532f",fillOpacity:.85}).addTo(mp).bindPopup(`<b>${esc(x.titol)}</b><br>${esc(x.tipus_plaga||"")}${x.cultiu_afectat?" · "+esc(x.cultiu_afectat):""}<br>${fmt(x.created_at.slice(0,10))}${x.descripcio?"<br>"+esc(x.descripcio):""}${/^https:\/\//i.test(x.url_foto||"")?`<br><a href="${esc(x.url_foto)}" target="_blank" rel="noopener">Veure la foto</a>`:""}`)});
+  if(bs.length)mp.fitBounds(bs,{padding:[30,30],maxZoom:16});else if(S.loc)mp.setView([S.loc.lat,S.loc.lon],12);else mp.setView([41.7,1.8],8);
+  setTimeout(()=>mp.invalidateSize(),250)}).catch(()=>{const d=o.querySelector("#imap");if(d)d.innerHTML='<div class="mu" style="padding:14px">No s’ha pogut carregar el mapa (sense connexió?).</div>'})}
 function radarAlerts(out,items){const r=radarCache();if(!IDX.radarOn||!r||!S.comarca||Date.now()-r.t>3*864e5)return;
  (r.pl||[]).filter(x=>x.comarca==S.comarca&&x.n>=3).forEach(x=>{const p=PESTS.find(q=>q.n==x.item),cs=[...new Set(items.filter(i=>p&&(p.f=="*"||p.f.includes(FAM[i.c.crop]))).map(i=>i.c.crop))];
   out.push({k:x.sev_max==2?"e":"w",t:`Radar de la comarca: ${x.item} actiu (${x.n} avisos en 14 dies).${cs.length?" Revisa "+cs.join(", ")+".":""}`})})}
@@ -1204,6 +1253,45 @@ let cfil="t";
 const HX={"Menta": ["a", "Infusions, postres, salses i cuina fresca.", ""], "Romaní": ["am", "Carns, brases i infusions; tradicional per a la digestió.", "Evita’l en dosis medicinals durant l’embaràs."], "Farigola": ["am", "Cuina mediterrània i infusions per a la tos i la gola.", ""], "Orenga": ["a", "Pizzes, guisats i adobs.", ""], "Marduix": ["a", "Cuina suau, carns i verdures.", ""], "Sàlvia": ["am", "Cuina, infusions i gargarismes tradicionals.", "Evita-la en dosis medicinals durant l’embaràs i la lactància."], "Espígol": ["am", "Perfum, infusions i sabonets; atrau pol·linitzadors.", ""], "Melissa": ["am", "Infusions relaxants i postres.", ""], "Hisop": ["am", "Cuina i infusions per a la tos.", "Evita’l si estàs embarassada."], "Sajolida": ["am", "Llegums, embotits i infusions digestives.", ""], "Herba gatera": ["am", "Infusions suaus; atrau els gats.", ""], "Marialluïsa": ["am", "Infusions de sabor llimona.", ""], "Coriandre": ["a", "Fulles fresques i llavors a la cuina.", ""], "Anet": ["a", "Escabetxos, peix i salses.", ""], "Anís": ["am", "Llavors per a infusions, pastisseria i licors.", ""], "Cerfull": ["a", "Amanides i salses fines.", ""], "Llevístic": ["am", "Sopes i brous; tradicional diürètic suau.", "Evita’l durant l’embaràs."], "Angèlica": ["am", "Confiteria i infusions digestives.", "Pot augmentar la sensibilitat al sol; evita-la durant l’embaràs."], "Camamilla": ["am", "Infusions suaus, digestives i relaxants.", "Evita-la si tens al·lèrgia a les asteràcies (margarides)."], "Calèndula": ["am", "Flors comestibles; cremes i olis per a la pell.", "Evita-la si tens al·lèrgia a les asteràcies (margarides)."], "Estragó": ["a", "Salses, ous i pollastre.", ""], "Equinàcia": ["m", "Infusions tradicionals per a les defenses.", "Evita-la si tens al·lèrgia a les asteràcies (margarides)."], "Estèvia": ["a", "Fulles dolces per edulcorar infusions.", ""], "Milfulles": ["m", "Infusions i cataplasmes tradicionals.", "Evita-la si tens al·lèrgia a les asteràcies (margarides)."], "Àloe": ["m", "Gel de la fulla per a cures de la pell.", "El làtex de la pell de la fulla és un laxant fort; per via oral consulta un professional."], "Llorer": ["am", "Brous, guisats i infusions.", ""], "Hipèric": ["m", "Oli i infusions tradicionals.", "Pot interactuar amb molts medicaments (anticonceptius, antidepressius…). Consulta un professional."], "Valeriana": ["m", "Infusions tradicionals per dormir.", "Pot provocar son; consulta si prens sedants."], "Consolda": ["m", "Cataplasmes tradicionals; el purí és un bon adob.", "Només d’ús extern. No s’ha d’ingerir."], "Malva": ["am", "Infusions suaus; flors i fulles comestibles.", ""], "Altea": ["m", "Infusions i xarops tradicionals per a la gola.", ""], "Citronella": ["am", "Cuina asiàtica i infusions.", ""], "Ruda": ["m", "Planta tradicional de jardí i repel·lent d’insectes.", "Irrita la pell amb el sol, no s’ha d’ingerir i s’ha d’evitar durant l’embaràs."], "Alfàbrega": ["a", "Pesto, amanides, tomàquet i pizza.", ""], "Julivert": ["a", "Condiment de cuina i picada.", ""], "Cebollí": ["a", "Ous, salses i amanides.", ""], "Fonoll": ["am", "Cuina, infusions digestives i llavors.", ""], "Borratja": ["am", "Flors comestibles i fulles tendres.", "Conté alcaloides pirrolizidínics: no n’abusis i evita-la durant l’embaràs."], "Caputxina": ["a", "Flors i fulles comestibles de gust picant.", ""], "Ortiga": ["am", "Sopes, infusions i adob (purí).", "Maneja-la amb guants."], "Dent de lleó": ["am", "Amanides i infusions tradicionals.", ""], "Bardana": ["m", "Arrel tradicional en cuina asiàtica i infusions.", ""], "Gingebre": ["am", "Cuina, infusions i digestió.", "Consulta un professional si prens anticoagulants."], "Cúrcuma fresca": ["am", "Cuina i infusions.", "Consulta un professional si prens anticoagulants."], "Créixens": ["a", "Amanides i sopes.", ""]};
 function herbInfo(n){const h=HX[n];if(!h)return"";const T={a:"Aromàtica",m:"Medicinal",am:"Aromàtica i medicinal"};
  return `<div style="margin-top:6px"><span class="tag">${T[h[0]]}</span>${h[1]?`<div class="mu" style="margin-top:4px">Usos: ${esc(h[1])}</div>`:""}${h[2]?`<div class="v vw" style="margin:6px 0">${esc(h[2])}</div>`:""}<div class="mu">Informació tradicional i orientativa; no substitueix el consell d’un professional sanitari.</div></div>`}
+/* ---- XEMA (Servei Meteorològic de Catalunya) · dades obertes ---- */
+const XB="https://analisi.transparenciacatalunya.cat/resource/",XD={meta:"yqwd-vj5e",data:"nzvn-apee"};
+const hav=(a,b,c,d)=>{const r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b),h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return 2*6371*Math.asin(Math.sqrt(h))};
+function xCoord(r){let la=r.latitud!=null?+r.latitud:null,lo=r.longitud!=null?+r.longitud:null;const g=r.coordenades||r.georeferencia||r.geometria;
+ if((la==null||lo==null)&&g){if(g.latitude!=null){la=+g.latitude;lo=+g.longitude}else if(g.coordinates){la=+g.coordinates[1];lo=+g.coordinates[0]}}
+ return la!=null&&lo!=null&&isFinite(la)&&isFinite(lo)?[la,lo]:null}
+const xOk=r=>{const st=String(r.nom_estat_ema||r.estat||"").toLowerCase();if(st&&!/operativ|activ/.test(st))return false;if(r.data_baixa)return false;return!!r.codi_estacio&&!!xCoord(r)};
+async function xGet(id,qs){const r=await fetch(XB+id+".json?"+qs,{headers:{Accept:"application/json"}});if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+async function xNear(n){if(!S.loc)throw new Error("sense ubicació");const rows=await xGet(XD.meta,"$limit=3000"),seen={};
+ rows.forEach(r=>{if(!xOk(r))return;const c=xCoord(r),d=hav(S.loc.lat,S.loc.lon,c[0],c[1]),e=seen[r.codi_estacio];if(!e||d<e.dist)seen[r.codi_estacio]={code:r.codi_estacio,name:r.nom_estacio||r.codi_estacio,mun:r.nom_municipi||"",alt:r.altitud!=null&&isFinite(+r.altitud)?Math.round(+r.altitud):null,dist:d}});
+ return Object.values(seen).sort((a,b)=>a.dist-b.dist).slice(0,n||5)}
+async function xDays(code,days){const from=add(today(),-days),where="codi_estacio='"+String(code).replace(/[^A-Za-z0-9_-]/g,"")+"' AND codi_variable in('32','35') AND data_lectura>'"+from+"T00:00:00'";
+ const rows=await xGet(XD.data,"$where="+encodeURIComponent(where)+"&$order=data_lectura&$limit=50000"),D={};
+ rows.forEach(r=>{const raw=r.data_lectura||r.data,v=parseFloat(r.valor_lectura!=null?r.valor_lectura:r.valor),vr=String(r.codi_variable);if(!raw||!isFinite(v))return;
+  const dt=new Date(/(Z|[+-]\d\d:?\d\d)$/.test(raw)?raw:raw+"Z");if(isNaN(dt))return;const d=iso(dt),x=D[d]=D[d]||{nt:0,np:0,mn:null,mx:null,rain:0};
+  if(vr=="32"&&v>-40&&v<50){x.nt++;x.mn=x.mn==null?v:Math.min(x.mn,v);x.mx=x.mx==null?v:Math.max(x.mx,v)}
+  else if(vr=="35"&&v>=0&&v<=60){x.np++;x.rain+=v}});
+ return D}
+async function xApply(){const x=S.xema;if(!x||!x.on||S.demo)return{ok:false,msg:"desactivada"};const gid=IDX.cur;
+ try{const D=await xDays(x.code,15);if(IDX.cur!=gid)return{ok:false};const t=today();let nT=0,nP=0;S.xd=S.xd||{};
+  for(const d in D){if(d>t)continue;const r=D[d];
+   if(d<t&&r.nt>=30&&r.mn!=null){S.tm[d]=[Math.round(r.mn*10)/10,Math.round(r.mx*10)/10];nT++;(S.xd[d]=S.xd[d]||{}).t=1}
+   if(r.np>=(d<t?30:1)){S.mm[d]=Math.round(r.rain*10)/10;nP++;(S.xd[d]=S.xd[d]||{}).r=1}}
+  x.t=Date.now();x.n=[nT,nP];save();return{ok:nT+nP>0,nT,nP,msg:nT+nP?"":"L’estació no té prou lectures recents."}}
+ catch(e){return{ok:false,msg:e.message}}}
+function xemaCfgHtml(){const x=S.xema;
+ return `<div class="card"><b>Estació meteorològica oficial (XEMA)</b><div class="mu" style="margin:6px 0 8px">Experimental. A Catalunya pots fer servir la pluja i les temperatures observades per una estació del Servei Meteorològic de Catalunya (xarxa XEMA), més precises que el model global. La previsió continua venint d’Open-Meteo. Cal connexió.</div>
+ ${x?`<div class="hist" style="display:block"><b>${esc(x.name)}</b>${x.mun?" · "+esc(x.mun):""}<div class="mu">${nm(x.dist)} km${x.alt!=null?" · "+x.alt+" m":""} · codi ${esc(x.code)}${x.t?" · carregada el "+new Date(x.t).toLocaleDateString("ca"):""}</div></div><div class="row"><button class="b${x.on?" p":""}" id="xon">${x.on?"Usant l’estació":"Torna-la a usar"}</button><button class="b" id="xoff">Treu-la</button></div>`:""}
+ <div class="row"><button class="b" id="xs">${x?"Canvia d’estació":"Cerca estacions properes"}</button></div><div id="xl"></div><div class="mu" id="xm"></div></div>`}
+function xemaBind(){const sb=$("#xs");if(!sb)return;const mm=$("#xm"),xl=$("#xl");
+ sb.onclick=async()=>{if(S.demo){mm.textContent="L’hort demo no pot usar estacions reals.";return}if(!S.loc){mm.textContent="Tria primer la ubicació de l’hort.";return}
+  mm.textContent="Cercant estacions…";
+  try{const L=await xNear(5);if(!L.length){mm.textContent="No s’ha trobat cap estació.";return}
+   mm.textContent=L[0].dist>40?"L’estació més propera és a més de 40 km: potser aquest hort és fora de Catalunya.":"Tria l’estació més representativa del teu hort:";
+   xl.innerHTML=L.map((e,i)=>`<button class="gi" data-xi="${i}"><span class="g1"><b>${esc(e.name)}</b><div class="mu">${esc(e.mun)}${e.mun?" · ":""}${nm(e.dist)} km${e.alt!=null?" · "+e.alt+" m":""}</div></span></button>`).join("");
+   xl.querySelectorAll("[data-xi]").forEach(b=>b.onclick=async()=>{const e=L[+b.dataset.xi];S.xema={code:e.code,name:e.name,mun:e.mun,alt:e.alt,dist:Math.round(e.dist*10)/10,on:true};save();mm.textContent="Provant l’estació…";
+    const r=await xApply();if(r.ok){toast("Estació connectada");rCfg()}else mm.textContent="Estació desada, però no s’han pogut llegir dades: "+(r.msg||"error")+"."})}
+  catch(e){mm.textContent="No s’ha pogut connectar ("+e.message+"). Potser no hi ha connexió o el servei ha canviat."}};
+ const on=$("#xon");if(on)on.onclick=()=>{S.xema.on=!S.xema.on;save();rCfg()};const off=$("#xoff");if(off)off.onclick=()=>{S.xema=null;save();rCfg()}}
 function cropOpts(){if(csort!="f"){const hh=[],aa=[];CN.forEach(k=>(HX[k]?aa:hh).push(k));const op=k=>`<option>${esc(k)}</option>`;return `<optgroup label="Hortalisses">${hh.map(op).join("")}</optgroup><optgroup label="Aromàtiques i medicinals">${aa.map(op).join("")}</optgroup>`}
  const g={};CN.forEach(n=>{const f=n=="Altre"?"Altres":(CROPS[n][3]||"Altres");(g[f]=g[f]||[]).push(n)});
  return Object.keys(g).sort((a,b)=>a.localeCompare(b,"ca")).map(f=>`<optgroup label="${esc(f)}">${g[f].map(k=>`<option>${esc(k)}</option>`).join("")}</optgroup>`).join("")}
@@ -1317,16 +1405,17 @@ function rRain(){
  const dn=(x,i)=>i==0?"Avui":x.d==add(t,1)?"Demà":(w=>w.charAt(0).toUpperCase()+w.slice(1))(new Date(P(x.d)).toLocaleDateString("ca",{weekday:"long"}));
  m.innerHTML=`<div class="card"><div class="row" style="flex-wrap:nowrap;margin:0">${k0?wxi(k0,54):""}<div class="g1"><b style="font-size:19px">${S.loc?esc(S.loc.name):"Sense ubicació"}</b><div class="mu">${k0?WXL[k0]+(cur&&cur.tp!=null?" · "+Math.round(cur.tp)+" °C":""):"Sense dades del temps"}</div></div><button class="b p" id="wx">Actualitza</button></div>
  ${S.loc?"":'<div class="mu" style="margin-top:6px">Tria la teva ubicació a Configuració per veure el temps.</div>'}
- <div class="mu" style="margin-top:6px">${rainLine()}<span>${since}</span></div>
+ <div class="mu" style="margin-top:6px">${rainLine()}<span>${since}</span></div>${S.xema&&S.xema.on?`<div class="mu">Pluja i temperatures observades: estació XEMA ${esc(S.xema.name)} (${nm(S.xema.dist)} km)</div>`:""}
  ${S.demo?'<div class="mu">Hort demo: el temps és d’exemple.</div>':wxMsg?`<div class="mu">${wxMsg}</div>`:S.wx?`<div class="mu">Dades Open-Meteo actualitzades a les ${new Date(S.wx.t).toTimeString().slice(0,5)}</div>`:""}</div>
  ${fc.length?`<div class="card"><b>Previsió</b>${fc.map((x,i)=>{const k=wxKey(x.wc,x.mm,false);return `<div class="fr">${wxi(k,38)}<div class="g1"><div><b>${dn(x,i)}</b> <span class="mu">${fmt(x.d)}</span></div><div class="mu">${WXL[k]}${x.mm>=.5?" · "+nm(x.mm)+" mm":""}${x.pp!=null?" · "+x.pp+"%":""}</div></div><div style="text-align:right"><div><b>${Math.round(x.tx)}°</b> <span class="mu">${Math.round(x.tn)}°</span></div><div class="mu">${moonSvg(x.d,15)}</div></div></div>`}).join("")}</div>`:""}
  ${moonCard(t)}
  ${radarCard()}
- <details class="card"><summary>Pluja dels últims 14 dies</summary>${past.map(([d,x])=>`<div class="hist"><span>${x?LI[x.lv]:"·"} ${fmt(d)}</span><span>${x?LV[x.lv]+(x.man?" (manual)":" · "+nm(x.mm)+" mm"):"sense dades"} ${moonSvg(d,14)}</span></div>`).join("")}</details>
+ ${incCard()}
+ <details class="card"><summary>Pluja dels últims 14 dies</summary>${past.map(([d,x])=>`<div class="hist"><span>${x?LI[x.lv]:"·"} ${fmt(d)}</span><span>${x?LV[x.lv]+(x.man?" (manual)":" · "+nm(x.mm)+" mm"+(S.xd&&S.xd[d]&&S.xd[d].r?" · XEMA":"")):"sense dades"} ${moonSvg(d,14)}</span></div>`).join("")}</details>
  <details class="card"><summary>Anota la pluja a mà</summary><div class="mu">Si has mesurat la pluja tu mateix, preval sobre la dada automàtica.</div>
  <div class="row"><input type="date" id="rd" value="${t}"><button class="b" data-rl="0">${wxi("sol",20)} Gens</button><button class="b" data-rl="1">${wxi("plug",20)} Poca</button><button class="b" data-rl="2">${wxi("pluja",20)} Molta</button></div>
  ${man.map(x=>`<div class="hist"><span>${LI[x.lv]} ${LV[x.lv]} · ${fmt(x.d)}</span><button data-rr="${x.k}">${ic("x",14)}</button></div>`).join("")}</details>`;
- $("#wx").onclick=fetchWx;radarBindCel();
+ $("#wx").onclick=fetchWx;radarBindCel();incBind();
  m.querySelectorAll("[data-rl]").forEach(e=>e.onclick=()=>{const d=$("#rd").value||t;S.rain=S.rain.filter(x=>x.d!=d);S.rain.push({k:uid(),d,lv:+e.dataset.rl});save();render()});
  m.querySelectorAll("[data-rr]").forEach(e=>e.onclick=()=>{S.rain=S.rain.filter(x=>x.k!=e.dataset.rr);save();render()})}
 /* ---- Clima, GDD, alertes, agenda i calendari de plantació ---- */
@@ -1481,6 +1570,7 @@ function rHar(){const t=today(),al=alerts(),pl=plan(),AC={e:"v v-1",w:"v vw",g:"
 function rCfg(){
  m.innerHTML=`<div class="card"><b>Els meus horts</b><div class="mu" style="margin:4px 0 8px">Pots tenir diversos horts i canviar de l’un a l’altre tocant el nom de dalt de tot.</div><div class="row"><button class="b p" id="mg">Gestiona els horts</button><button class="b" id="mt">Com funciona l’app</button></div></div>
  <div class="card"><b>Visibilitat</b><div class="mu" style="margin:4px 0 8px">Pensat per usar el mòbil al sol de ple dia: més contrast i lletra més gran. També el trobes al botó de dalt a la dreta.</div><div class="row"><button class="b${IDX.hc?" p":""}" id="hc2">${IDX.hc?"Alt contrast: activat":"Activa l’alt contrast"}</button></div></div>
+ ${xemaCfgHtml()}
  ${radarCfgHtml()}
  <div class="card"><b>Dimensions de l’hort</b>
  <div class="row"><label>Amplada (m)</label><input type="number" id="gw" step="0.5" min="1" max="200" value="${G().w}" style="width:80px"><label>Llargada (m)</label><input type="number" id="gh" step="0.5" min="1" max="200" value="${G().h}" style="width:80px"></div>
@@ -1505,7 +1595,7 @@ function rCfg(){
   try{const j=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=ca&name="+encodeURIComponent(q))).json();geo=j.results||[];if(!geo.length)alert("No s’ha trobat cap lloc.")}catch(e){alert("No s’ha pogut cercar.")}rCfg()};
  m.querySelectorAll("[data-gi]").forEach(e=>e.onclick=()=>{const x=geo[+e.dataset.gi];pick(x.name+(x.admin1?", "+x.admin1:""),x.latitude,x.longitude)});
  $("#gps").onclick=()=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>pick("La meva ubicació",p.coords.latitude,p.coords.longitude),()=>alert("No s’ha pogut obtenir la ubicació.")):alert("Aquest navegador no ho permet.");
- $("#mg").onclick=openGardens;$("#mt").onclick=()=>openTour(0);$("#hc2").onclick=()=>{toggleHc();rCfg()};radarBind();
+ $("#mg").onclick=openGardens;$("#mt").onclick=()=>openTour(0);$("#hc2").onclick=()=>{toggleHc();rCfg()};radarBind();xemaBind();
  $("#ex").onclick=doBackup;
  $("#nt").onclick=async()=>{if(typeof Notification=="undefined"){alert("Aquest navegador no admet notificacions.");return}const r=await Notification.requestPermission();toast(r=="granted"?"Avisos activats":"Avisos no activats");if(r=="granted"){S.nd="";notify()}};
  $("#cl").onclick=async()=>{S.clim=null;await fetchWx()};
