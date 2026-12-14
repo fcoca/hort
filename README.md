@@ -27,6 +27,20 @@ App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius
 - **Plagues i rotació:** tractament ecològic recomanat segons la plaga i la intensitat, i valoració de la rotació amb criteri regeneratiu.
 - **Còpia de seguretat:** exportació i importació de totes les dades en un fitxer JSON.
 
+## Millores UX (fase 3)
+
+La fase 3 manté l’estètica botànica —colors terra, verds i tipografia editorial— i hi incorpora una jerarquia més contemporània, controls més clars i més espai visual.
+
+- **Avui:** centre de comandament amb accés directe a tasques, alertes i bancals. Les alertes tenen sempre un espai propi, també quan no n’hi ha cap d’activa.
+- **Hort:** croquis i dades de bancals preservats, amb llegenda visual diferenciada per bancals en collita, en creixement i lliures.
+- **Cultius:** es pot afegir un cultiu directament des de la seva fitxa, triant bancal, origen (llavor o plàntula) i data, o deixar-lo com a pendent de plantar.
+- **Accions ràpides:** botó persistent per registrar reg, adob, tractament o collita des de qualsevol secció.
+- **Agenda:** secció pròpia a la navegació amb filtres d’avui, 7 dies i 14 dies, registre de tasques completades i exportació `.ics`.
+- **Accessibilitat:** navegació identificada, focus visible, àrees tàctils àmplies i estat anunciat per a tecnologies d’assistència.
+- **Còpies de seguretat:** es conserva el mecanisme de recordatori existent i l’exportació/importació JSON.
+
+La memòria cau del service worker s’ha incrementat a `hort-v8` perquè els dispositius descarreguin la nova interfície. Es mantenen les claus de `localStorage`, el format de còpia de seguretat, el manifest PWA i el funcionament offline.
+
 ## Instal·lació al mòbil
 
 1. Obre l’adreça de l’app amb Chrome.
