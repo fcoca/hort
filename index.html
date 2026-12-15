@@ -632,7 +632,7 @@ const lvOf=mm=>mm<0.5?0:mm<5?1:2;
 let IDX={cur:"g1",list:[{id:"g1",name:"El meu hort"}],seen:true,tut:[]};
 const gkey=id=>"hort2g:"+id;
 function blank(){return{beds:[],rain:[],mm:{},loc:null,wx:null,garden:{w:9,h:10},tm:{},clim:null}}
-function save(){try{localStorage.setItem(gkey(IDX.cur),JSON.stringify(S))}catch(e){}}
+function save(){try{const key=gkey(IDX.cur),next=JSON.stringify(S),prev=localStorage.getItem(key);if(prev&&prev!==next){const hk="hortundo:"+IDX.cur;let h=[];try{h=JSON.parse(localStorage.getItem(hk)||"[]")}catch(e){};const last=h[0];if(!last||last.data!==prev){h.unshift({at:Date.now(),data:prev});h=h.slice(0,8);localStorage.setItem(hk,JSON.stringify(h))}}localStorage.setItem(key,next)}catch(e){}}
 function saveIdx(){try{localStorage.setItem("hortidx",JSON.stringify(IDX))}catch(e){}}
 function loadG(id){try{const j=localStorage.getItem(gkey(id));return j?Object.assign(blank(),JSON.parse(j)):blank()}catch(e){return blank()}}
 function initStore(){let ix=null;try{ix=JSON.parse(localStorage.getItem("hortidx")||"null")}catch(e){}
@@ -709,11 +709,15 @@ function guideCard(){const done=IDX.tut||[],n=done.length;
 function applyHc(){document.documentElement.classList.toggle("hc",!!IDX.hc)}
 function toggleHc(){IDX.hc=!IDX.hc;saveIdx();applyHc();toast(IDX.hc?"Alt contrast activat":"Alt contrast desactivat")}
 function bkDue(){const t=today();if(S.demo||!(S.beds.length||IDX.list.length>1))return false;if(IDX.bkSnz&&IDX.bkSnz>t)return false;return!IDX.bk||diff(IDX.bk,t)>=30}
-function doBackup(){IDX.bk=today();IDX.bkSnz=null;saveIdx();const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(buildBackup())],{type:"application/json"}));a.download="copia-hort-"+today()+".json";a.click();toast("Còpia desada. Busca el fitxer a «Baixades» del mòbil");updBk();if(tab=="cfg")rCfg()}
+const blobData=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
+const dataBlob=data=>fetch(data).then(r=>r.blob());
+async function buildBackup(){save();const gs={};IDX.list.forEach(g=>{gs[g.id]=g.id==IDX.cur?S:loadG(g.id)});let photos=[];try{photos=await fAll();photos=await Promise.all(photos.filter(x=>gs[x.g]).map(async x=>({id:x.id,g:x.g,b:x.b,c:x.c,d:x.d,n:x.n,p:x.p,blob:await blobData(x.blob)})))}catch(e){}return{app:"hort",v:4,idx:IDX,gardens:gs,photos}}
+async function doBackup(){try{const data=await buildBackup();IDX.bk=today();IDX.bkSnz=null;saveIdx();const a=document.createElement("a"),u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));a.href=u;a.download="copia-hort-"+today()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);toast("Còpia completa desada, amb fotos incloses")}catch(e){toast("No s’ha pogut preparar la còpia completa")};updBk();if(tab=="cfg")rCfg()}
+async function restoreBackupPhotos(j){if(!Array.isArray(j.photos))return;const ids=new Set(Object.keys(j.gardens||{}));try{const all=await fAll();for(const x of all)if(ids.has(x.g))await fDel(x.id);for(const x of j.photos){if(!x.blob||!ids.has(x.g))continue;await fAdd({...x,blob:await dataBlob(x.blob)})}}catch(e){toast("Les dades s’han recuperat, però no s’han pogut restaurar totes les fotos")}}
+function openVersionHistory(){const hk="hortundo:"+IDX.cur;let h=[];try{h=JSON.parse(localStorage.getItem(hk)||"[]")}catch(e){};const o=ov(`<div class="row" style="margin-top:0"><b class="g1" style="font:600 21px var(--ser)">Historial de versions</b><button class="b" id="uhx" aria-label="Tanca">${ic("x",16)}</button></div><div class="mu">Es conserven fins a 8 versions anteriors d’aquest hort en aquest dispositiu. Recuperar-ne una substituirà les dades actuals d’aquest hort.</div>${h.length?h.map((x,i)=>`<div class="hist"><span><b>${new Date(x.at).toLocaleString("ca")}</b><span class="mu"> · versió ${i+1}</span></span><button class="b" data-restore-v="${i}">Recupera</button></div>`).join(""):'<div class="mu">Encara no hi ha versions anteriors desades. Es crearan automàticament quan facis canvis.</div>'}`);o.querySelector("#uhx").onclick=closeOv;o.querySelectorAll("[data-restore-v]").forEach(b=>b.onclick=()=>{const v=h[+b.dataset.restoreV];if(!v||!confirm("Recuperar aquesta versió? Les dades actuals se substituiran."))return;try{const current=JSON.stringify(S);let q=h.slice(+b.dataset.restoreV);q.unshift({at:Date.now(),data:current});localStorage.setItem(hk,JSON.stringify(q.slice(0,8)));S=Object.assign(blank(),JSON.parse(v.data));localStorage.setItem(gkey(IDX.cur),JSON.stringify(S));closeOv();render();toast("Versió recuperada") }catch(e){toast("No s’ha pogut recuperar la versió")}})}
 function updBk(){const e=document.getElementById("bkb");if(!e)return;if(!bkDue()){e.hidden=true;return}
  e.hidden=false;e.innerHTML=`<span class="g1">${IDX.bk?"Fa "+diff(IDX.bk,today())+" dies que no fas cap còpia de seguretat.":"Encara no has fet cap còpia de seguretat."} Les dades només són en aquest mòbil.</span><button class="b p" id="bk1">Desa una còpia</button><button class="b" id="bk2">Més tard</button>`;
  e.querySelector("#bk1").onclick=doBackup;e.querySelector("#bk2").onclick=()=>{IDX.bkSnz=add(today(),7);saveIdx();updBk()}}
-function buildBackup(){save();const gs={};IDX.list.forEach(g=>{gs[g.id]=g.id==IDX.cur?S:loadG(g.id)});return{app:"hort",v:3,idx:IDX,gardens:gs}}
 function backupOk(j){return!!(j&&((j.gardens&&j.idx&&Array.isArray(j.idx.list)&&j.idx.list.length)||(Array.isArray(j.beds)&&(!j.garden||(+j.garden.w>0&&+j.garden.h>0)))))}
 function applyBackup(j){if(j.gardens){IDX.list.forEach(g=>{try{localStorage.removeItem(gkey(g.id))}catch(e){}});IDX={cur:j.idx.cur,list:j.idx.list,seen:true,bk:j.idx.bk,tut:j.idx.tut||[]};
   for(const id in j.gardens){try{localStorage.setItem(gkey(id),JSON.stringify(j.gardens[id]))}catch(e){}}
@@ -1542,12 +1546,21 @@ function plan(){const t=today(),T=[];
   fertPlan(b).forEach(o=>T.push({d:o.d,t:"f",b,x:o.x}));
   sw.forEach(c=>{const st=stageOf(c),s=span(c);let d=(st&&st.harv)||(s&&s[0]);if(d&&c.snz&&d<c.snz)d=c.snz;if(d&&d<=add(t,14))T.push({d:d<t?t:d,t:"h",b,x:"Collita: "+c.crop,ci:b.crops.indexOf(c)})})});
  return T.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.t<b.t?-1:1)}
+function smartAdvice(){const out=[],t=today(),a=alerts().filter(x=>x.k!="i");a.slice(0,3).forEach(x=>out.push({kind:"Atenció",text:x.t}));
+ S.beds.forEach(b=>{const sw=(b.crops||[]).filter(c=>c.sown);if(sw.length&&needsWater(b))out.push({kind:"Reg",text:`Revisa el reg de ${b.name}: fa dies que no rep aigua suficient segons el registre i la pluja anotada.`});
+ const bad=verdict(pairs((b.crops||[]).map(c=>c.crop)))==-1;if(bad)out.push({kind:"Associació",text:`Revisa la combinació de cultius de ${b.name}: hi ha una associació marcada com a desfavorable al catàleg.`});
+ sw.forEach(c=>{const st=stageOf(c);if(st&&st.i==4&&!c.snz)out.push({kind:"Collita",text:`Comprova ${c.crop} a ${b.name}: el model GDD el situa al punt de collita.`});if(st&&st.i==5)out.push({kind:"Seguiment",text:`Revisa ${c.crop} a ${b.name}: el model indica que podria haver passat el punt de collita.`})})});
+ if(!S.loc)out.push({kind:"Configuració",text:"Afegeix la ubicació de l’hort per ajustar millor les recomanacions al clima."});
+ if(!S.clim&&S.loc)out.push({kind:"Clima",text:"Actualitza les dades climàtiques quan tinguis connexió per millorar les estimacions de creixement i plantació."});
+ if(!out.length)out.push({kind:"Seguiment",text:"No hi ha cap actuació prioritària detectada. Observa els bancals i registra els canvis perquè les recomanacions siguin més útils."});
+ return out.slice(0,7)}
+function adviceCard(){const L=smartAdvice();return `<div class="card"><div class="row" style="margin-top:0"><b class="g1">Assistent de l’hort</b><span class="tag">${L.length} pistes</span></div><div class="mu">Recomanacions orientatives basades en els teus registres, el clima disponible i les regles del planificador. Verifica sempre l’estat real de les plantes.</div>${L.map(x=>`<div class="hist" style="display:block"><b>${esc(x.kind)}</b><div class="mu">${esc(x.text)}</div></div>`).join("")}</div>`}
 function rHar(){const t=today(),al=alerts(),pl=plan(),AC={e:"v v-1",w:"v vw",g:"v v2",i:"v v0"};
  const nb=S.beds.length,ncr=S.beds.reduce((a,b)=>a+(b.crops||[]).length,0),f0=fcDays().find(x=>x.d==t),dt=new Date().toLocaleDateString("ca",{weekday:"long",day:"numeric",month:"long"});
  const tr=o=>`<div class="hist"><span>${ic(o.t=="w"?"reg":o.t=="f"?"fert":"collita",16)} <b>${esc(o.b.name)}</b> · ${esc(o.x)}</span>${o.t!="h"?`<button class="b" aria-label="Marca ${esc(o.x)} com a fet" data-tk="${o.t}" data-bd="${o.b.id}">Fet</button>`:`<button class="b" data-ak="done" data-ab="${o.b.id}" data-ac="${o.ci}">Collit</button>`}</div>`;
  const dtl=(k,title,body)=>`<details class="card" data-dk="${k}"${DO[k]?" open":""}><summary>${title}</summary>${body}</details>`;
  const todayCount=pl.filter(o=>o.d<=t).length,alertCount=al.filter(a=>a.k!="i").length;
- let h=hero()+`<div class="statline"><button class="statbox" data-scr="cd-td"><strong>${todayCount}</strong><span>AVUI</span></button><button class="statbox" data-scr="cd-al"><strong>${alertCount}</strong><span>ALERTES</span></button><button class="statbox" data-go="map"><strong>${nb}</strong><span>BANCALS</span></button></div><div class="dash-actions"><button class="b" data-go="map">${ic("beds",18)} Obrir l’hort</button><button class="b" data-go="cat">${ic("plus",18)} Explorar cultius</button><button class="b" data-go="rain">${ic("pluja",18)} Consultar el cel</button><button class="b" data-go="cfg">${ic("ajust",18)} Ajustar l’hort</button></div>`+strip();
+ let h=hero()+adviceCard()+`<div class="statline"><button class="statbox" data-scr="cd-td"><strong>${todayCount}</strong><span>AVUI</span></button><button class="statbox" data-scr="cd-al"><strong>${alertCount}</strong><span>ALERTES</span></button><button class="statbox" data-go="map"><strong>${nb}</strong><span>BANCALS</span></button></div><div class="dash-actions"><button class="b" data-go="map">${ic("beds",18)} Obrir l’hort</button><button class="b" data-go="cat">${ic("plus",18)} Explorar cultius</button><button class="b" data-go="rain">${ic("pluja",18)} Consultar el cel</button><button class="b" data-go="cfg">${ic("ajust",18)} Ajustar l’hort</button></div>`+strip();
  if(S.demo)h+=guideCard();
  const steps=[[!!S.loc,"Tria la ubicació de l’hort","cfg","Configuració"],[nb>0,"Afegeix el primer bancal","map","Hort"],[ncr>0,"Sembra o planta el primer cultiu","map","Hort"]].filter(x=>!x[0]);
  if(steps.length)h+=`<div class="card"><b>Primers passos</b>${steps.map(x=>`<div class="hist"><span>${x[1]}</span><button class="b" data-go="${x[2]}">${x[3]}</button></div>`).join("")}</div>`;
@@ -1592,10 +1605,28 @@ function rAgenda(){
  const ex=$("#agExport");if(ex)ex.onclick=()=>exportAgenda(all);
  m.querySelectorAll("[data-co2]").forEach(e=>e.onclick=()=>{cq="";copen=e.dataset.co2;tab="cat";render()});
 }
+/* ---- Sincronització privada opcional (Supabase Auth + RLS) ---- */
+const SYNC_KEY="hortcloudsession";
+function syncSession(){try{return JSON.parse(localStorage.getItem(SYNC_KEY)||"null")}catch(e){return null}}
+function syncStore(x){try{localStorage.setItem(SYNC_KEY,JSON.stringify(x))}catch(e){}}
+async function syncAuth(path,body){const r=await fetch(rurl(RSERV,"/auth/v1/"+path),{method:"POST",headers:Object.assign(rhead(RSERV),{"Content-Type":"application/json"}),body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.msg||j.message||j.error_description||"No s’ha pogut autenticar");return j}
+async function syncToken(){let s=syncSession();if(!s||!s.access_token)throw new Error("Inicia sessió primer");if(s.expires_at&&Date.now()<s.expires_at-60000)return s;
+ const j=await syncAuth("token?grant_type=refresh_token",{refresh_token:s.refresh_token});s={...j,expires_at:Date.now()+(j.expires_in||3600)*1000};syncStore(s);return s}
+async function syncFetch(path,opts={}){const s=await syncToken(),r=await fetch(rurl(RSERV,"/rest/v1/"+path),{...opts,headers:{...rhead(RSERV),Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",...(opts.headers||{})}});const t=await r.text();if(!r.ok)throw new Error(t.slice(0,220)||"Error de sincronització");return t?JSON.parse(t):null}
+async function syncUpload(){const s=await syncToken(),payload=await buildBackup();const row={user_id:s.user.id,payload,updated_at:new Date().toISOString()};await syncFetch("garden_sync?on_conflict=user_id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});toast("Còpia sincronitzada al núvol")}
+async function syncDownload(){const s=await syncToken(),rows=await syncFetch("garden_sync?select=payload,updated_at&user_id=eq."+encodeURIComponent(s.user.id));if(!rows||!rows.length)throw new Error("Encara no hi ha cap còpia al núvol");const j=rows[0].payload;if(!backupOk(j))throw new Error("La còpia del núvol no és vàlida");if(!confirm("La còpia del núvol, actualitzada el "+new Date(rows[0].updated_at).toLocaleString("ca")+", substituirà totes les dades locals. Vols continuar?"))return;applyBackup(j);await restoreBackupPhotos(j);toast("Còpia del núvol recuperada")}
+function syncCard(){const s=syncSession(),email=s&&s.user?s.user.email:"",on=!!(s&&s.access_token);return `<div class="card"><b>Sincronització entre dispositius</b><div class="mu">Opcional. Les dades es xifren en trànsit (HTTPS) i queden vinculades al teu compte Supabase. No s’envien automàticament: tu decideixes quan pujar o recuperar una còpia.</div>${on?`<div class="hist"><span>Sessió iniciada com a <b>${esc(email||"usuari")}</b></span><button class="b" id="sout">Tanca sessió</button></div><div class="row"><button class="b p g1" id="sup">Puja aquest hort i les fotos</button><button class="b g1" id="sdown">Recupera del núvol</button></div>`:`<label>Correu electrònic</label><input id="sem" type="email" autocomplete="email" placeholder="nom@exemple.cat" style="width:100%"><label>Contrasenya</label><input id="spw" type="password" autocomplete="current-password" placeholder="Mínim 8 caràcters" style="width:100%"><div class="row"><button class="b p g1" id="sin">Inicia sessió</button><button class="b g1" id="sreg">Crea un compte</button></div>`}<div class="mu" id="smsg" aria-live="polite"></div><div class="mu">La sincronització requereix activar la taula i les polítiques RLS del fitxer <b>sync-supabase.sql</b> al projecte Supabase. La contrasenya no es desa a l’app.</div></div>`}
+function syncBind(){const msg=t=>{const e=$("#smsg");if(e)e.textContent=t};const email=$("#sem"),pw=$("#spw"),valid=()=>email&&email.value.trim()&&pw&&pw.value.length>=8;
+ const si=$("#sin");if(si)si.onclick=async()=>{if(!valid()){msg("Introdueix un correu i una contrasenya de 8 caràcters com a mínim.");return}si.disabled=true;try{const j=await syncAuth("token?grant_type=password",{email:email.value.trim(),password:pw.value});syncStore({...j,expires_at:Date.now()+(j.expires_in||3600)*1000});rCfg();toast("Sessió iniciada")}catch(e){msg(e.message)}finally{si.disabled=false}};
+ const sr=$("#sreg");if(sr)sr.onclick=async()=>{if(!valid()){msg("Introdueix un correu i una contrasenya de 8 caràcters com a mínim.");return}sr.disabled=true;try{await syncAuth("signup",{email:email.value.trim(),password:pw.value});msg("Compte creat. Si Supabase demana confirmació, revisa el correu i després inicia sessió.")}catch(e){msg(e.message)}finally{sr.disabled=false}};
+ const up=$("#sup");if(up)up.onclick=async()=>{up.disabled=true;try{await syncUpload()}catch(e){msg(e.message)}finally{up.disabled=false}};
+ const dn=$("#sdown");if(dn)dn.onclick=async()=>{dn.disabled=true;try{await syncDownload()}catch(e){msg(e.message)}finally{dn.disabled=false}};
+ const so=$("#sout");if(so)so.onclick=()=>{localStorage.removeItem(SYNC_KEY);rCfg();toast("Sessió tancada")}}
 function rCfg(){
  m.innerHTML=`<div class="card"><b>Els meus horts</b><div class="mu" style="margin:4px 0 8px">Pots tenir diversos horts i canviar de l’un a l’altre tocant el nom de dalt de tot.</div><div class="row"><button class="b p" id="mg">Gestiona els horts</button><button class="b" id="mt">Com funciona l’app</button></div></div>
  <div class="card"><b>Visibilitat</b><div class="mu" style="margin:4px 0 8px">Pensat per usar el mòbil al sol de ple dia: més contrast i lletra més gran. També el trobes al botó de dalt a la dreta.</div><div class="row"><button class="b${IDX.hc?" p":""}" id="hc2">${IDX.hc?"Alt contrast: activat":"Activa l’alt contrast"}</button></div></div>
  ${radarCfgHtml()}
+ ${syncCard()}
  <div class="card"><b>Dimensions de l’hort</b>
  <div class="row"><label>Amplada (m)</label><input type="number" id="gw" step="0.5" min="1" max="200" value="${G().w}" style="width:80px"><label>Llargada (m)</label><input type="number" id="gh" step="0.5" min="1" max="200" value="${G().h}" style="width:80px"></div>
  <div class="mu">Els bancals es mesuren en metres dins d’aquest espai. Si l’encongeixes, els bancals que hi sobrin s’ajusten.</div></div>
@@ -1607,13 +1638,13 @@ function rCfg(){
  <div class="card"><b>Avisos i clima</b><div class="mu">Clima de la zona: ${S.clim?"carregat ("+S.clim.y[0]+"–"+S.clim.y[1]+")":S.loc?"pendent (cal connexió)":"tria primer la ubicació"}. Serveix per a les etapes (GDD), l’agenda i el calendari de plantació.</div><div class="row"><button class="b" id="nt">Activa els avisos</button><button class="b" id="cl">Actualitza el clima</button></div><div class="mu">Els avisos es mostren quan obres l’app; no hi ha servidor per enviar-los en segon pla.</div></div>
  <div class="card"><b>Fotos dels cultius</b><div class="mu">Les fotos vénen de la Viquipèdia. Descarrega-les un cop amb connexió i després es veuran també sense internet.</div><div class="row"><button class="b" id="ph">Descarrega les fotos</button></div><div class="mu" id="pg"></div></div>
  <div class="card"><b>Còpia de seguretat</b>
- <div class="mu" style="margin:6px 0 10px">Tot el que apuntes (bancals, cultius, regs…) es guarda només en aquest mòbil. Si el canvies, esborres les dades del navegador o desinstal·les l’app, es perdria. Per això convé fer-ne una còpia de tant en tant.</div>
+ <div class="mu" style="margin:6px 0 10px">Les dades es desen al dispositiu. L’app conserva fins a 8 versions anteriors; també pots exportar tots els horts, registres i fotografies comprimides o activar la sincronització opcional.</div><div class="row"><button class="b" id="uhist">Historial i recuperació</button></div>
  ${IDX.bk?`<div class="mu">Última còpia: ${fmt(IDX.bk)} (${ago(IDX.bk)})</div>`:'<div class="v vw">Encara no has fet cap còpia.</div>'}
- <div class="cr"><b>1. Desa una còpia</b><div class="mu">Es baixa al mòbil un fitxer amb tot el teu hort. Després et recomano enviar-te’l per correu o per WhatsApp, o pujar-lo a Google Drive.</div><div class="row"><button class="b p" id="ex">Desa una còpia al mòbil</button></div></div>
- <div class="cr"><b>2. Recupera una còpia</b><div class="mu">Si has canviat de mòbil o has perdut les dades, tria el fitxer que vas desar. Atenció: substituirà tot el que hi ha ara a l’app.</div><div class="row"><button class="b" id="im">Recupera una còpia</button><input type="file" id="fi" accept=".json" hidden></div></div></div>`;
+ <div class="cr"><b>1. Desa una còpia</b><div class="mu">Es baixa un fitxer JSON amb tots els horts i les fotografies del diari (pot ocupar força espai).</div><div class="row"><button class="b p" id="ex">Desa una còpia al mòbil</button></div></div>
+ <div class="cr"><b>2. Recupera una còpia</b><div class="mu">Recupera bancals, cultius, registres i fotos. Atenció: substituirà les dades actuals pels continguts de la còpia.</div><div class="row"><button class="b" id="im">Recupera una còpia</button><input type="file" id="fi" accept=".json" hidden></div></div></div>`;
  const gd=(k,id)=>$(id).onchange=e=>{const v=Math.max(1,Math.min(200,+e.target.value||G()[k]));G()[k]=v;
   S.beds.forEach(b=>{b.w=Math.min(b.w,G().w);b.h=Math.min(b.h,G().h);b.x=sn(Math.max(0,Math.min(b.x,G().w-b.w)));b.y=sn(Math.max(0,Math.min(b.y,G().h-b.h)))});save();render()};
- gd("w","#gw");gd("h","#gh");
+ gd("w","#gw");gd("h","#gh");const uh=$("#uhist");if(uh)uh.onclick=openVersionHistory;syncBind();
  const pick=(name,lat,lon)=>{if(S.demo){alert("Aquest és l’hort demo i el temps és d’exemple. Crea el teu propi hort per triar-ne la ubicació.");return}S.loc={name,lat,lon};S.clim=null;S.tm={};geo=[];save();fetchWx();render()};
  $("#qs").onclick=async()=>{const q=$("#q").value.trim();if(!q)return;
   try{const j=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=ca&name="+encodeURIComponent(q))).json();geo=j.results||[];if(!geo.length)alert("No s’ha trobat cap lloc.")}catch(e){alert("No s’ha pogut cercar.")}rCfg()};
@@ -1631,10 +1662,10 @@ function rCfg(){
   bt.disabled=false;say("Fet: "+ok+" fotos desades per a ús sense connexió.")};
  $("#im").onclick=()=>$("#fi").click();
  $("#fi").onchange=e=>{const f=e.target.files[0];e.target.value="";if(!f)return;const r=new FileReader();
-  r.onload=()=>{let j;try{j=JSON.parse(r.result)}catch(x){}
+  r.onload=async()=>{let j;try{j=JSON.parse(r.result)}catch(x){}
    if(!backupOk(j)){alert("Aquest fitxer no sembla una còpia del teu hort. Tria el fitxer que vas desar amb «Desa una còpia al mòbil».");return}
    if(!confirm("Això substituirà TOTES les dades que hi ha ara a l’app per les del fitxer. Vols continuar?"))return;
-   applyBackup(j);toast("Còpia recuperada")};
+   applyBackup(j);await restoreBackupPhotos(j);toast("Còpia recuperada")};
   r.readAsText(f)}}
 
 /* ---- Catàleg de cultius i fotos (Viquipèdia) ---- */

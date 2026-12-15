@@ -48,7 +48,7 @@ La memòria cau del service worker s’ha incrementat a `hort-v8` perquè els di
 
 ## Dades i privadesa
 
-Les dades es guarden **només al navegador del mòbil**. No hi ha servidor ni comptes. Fes còpies de tant en tant a **Configuració → Còpia de seguretat → Desa una còpia al mòbil**.
+Per defecte, les dades es guarden **al navegador del dispositiu** i l’app funciona sense compte. Pots exportar una còpia externa o, si ho configures expressament, activar la sincronització privada amb Supabase. Les pujades i recuperacions al núvol són manuals.
 
 ## Fitxers
 
@@ -58,8 +58,32 @@ Les dades es guarden **només al navegador del mòbil**. No hi ha servidor ni co
 | `sw.js` | Permet l’ús sense connexió |
 | `manifest.json` | Dades per instal·lar-la com a app |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-180.png` | Icones de l’app |
+| `sync-supabase.sql` | Taula i polítiques RLS de sincronització opcional |
 
 ## Crèdits
 
 - Previsió, pluja i clima històric: [Open-Meteo](https://open-meteo.com)
 - Fotos dels cultius: [Viquipèdia](https://ca.wikipedia.org)
+
+## Fase 4 — Protecció, assistent i sincronització
+
+### 4A · Quadern i protecció de dades
+- L'app desa automàticament fins a 8 versions anteriors de cada hort al mateix dispositiu. Es poden consultar i recuperar des de **Configuració → Còpia de seguretat → Historial i recuperació**.
+- Les còpies JSON són ara de versió 4 i inclouen tots els horts, els registres i les fotografies comprimides del diari fotogràfic (IndexedDB). Les còpies anteriors de versió 3 continuen sent importables.
+- La recuperació d'una còpia completa restaura també les fotografies. Les versions automàtiques són locals i no substitueixen una còpia externa.
+
+### 4B · Assistent agronòmic
+- A la pantalla **Avui** hi ha un assistent que resumeix avisos meteorològics, necessitat de revisar el reg, associacions desfavorables, collites segons GDD i mancances de dades climàtiques.
+- Les pistes són orientatives i depenen de les dades que s'hagin registrat. No són un diagnòstic fitosanitari ni substitueixen l'observació directa de les plantes.
+
+### 4C · Sincronització privada opcional
+1. Al projecte Supabase que utilitza l'app, obre **SQL Editor** i executa `sync-supabase.sql`.
+2. A Supabase, activa el proveïdor d'autenticació **Email** i configura la confirmació de correu segons les teves preferències.
+3. A **Configuració → Sincronització entre dispositius**, crea un compte o inicia sessió.
+4. Fes servir **Puja aquest hort i les fotos** per enviar la còpia al núvol, o **Recupera del núvol** per substituir les dades locals per la còpia remota.
+
+La taula `garden_sync` té polítiques RLS: cada compte només pot llegir i modificar la seva pròpia còpia. La sincronització és manual i no fusiona canvis entre dispositius; recuperar del núvol substitueix les dades locals. No s'envia la contrasenya a la base de dades de l'app ni s'activa cap sincronització en segon pla. Les fotografies augmenten la mida de la còpia i el servidor aplica un límit de mida per registre.
+
+**Important:** abans de desplegar aquesta versió, executa el SQL i comprova l'autenticació del projecte Supabase. Si només vols utilitzar l'app localment, pots ignorar completament la sincronització: les funcions locals continuen funcionant sense compte.
+
+El service worker passa a `hort-v9` per forçar la descàrrega de la nova versió. Es mantenen les claus de dades locals (`hort2g:` i `hortidx`), l'estructura dels horts i la compatibilitat PWA.
