@@ -48,7 +48,7 @@ La memòria cau del service worker s’ha incrementat a `hort-v8` perquè els di
 
 ## Dades i privadesa
 
-Per defecte, les dades es guarden **al navegador del dispositiu** i l’app funciona sense compte. Pots exportar una còpia externa o, si ho configures expressament, activar la sincronització privada amb Supabase. Les pujades i recuperacions al núvol són manuals.
+Per defecte, les dades es guarden **al navegador del dispositiu** i l’app funciona sense compte. També pots sincronitzar-les manualment amb Supabase mitjançant una identitat anònima, sense registre ni dades personals; per recuperar-les en un altre dispositiu necessites el codi secret.
 
 ## Fitxers
 
@@ -58,7 +58,7 @@ Per defecte, les dades es guarden **al navegador del dispositiu** i l’app func
 | `sw.js` | Permet l’ús sense connexió |
 | `manifest.json` | Dades per instal·lar-la com a app |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-180.png` | Icones de l’app |
-| `sync-supabase.sql` | Taula i polítiques RLS de sincronització opcional |
+| `sync-supabase.sql` | Taula, hash del codi i polítiques RLS de sincronització anònima |
 
 ## Crèdits
 
@@ -76,14 +76,28 @@ Per defecte, les dades es guarden **al navegador del dispositiu** i l’app func
 - A la pantalla **Avui** hi ha un assistent que resumeix avisos meteorològics, necessitat de revisar el reg, associacions desfavorables, collites segons GDD i mancances de dades climàtiques.
 - Les pistes són orientatives i depenen de les dades que s'hagin registrat. No són un diagnòstic fitosanitari ni substitueixen l'observació directa de les plantes.
 
-### 4C · Sincronització privada opcional
-1. Al projecte Supabase que utilitza l'app, obre **SQL Editor** i executa `sync-supabase.sql`.
-2. A Supabase, activa el proveïdor d'autenticació **Email** i configura la confirmació de correu segons les teves preferències.
-3. A **Configuració → Sincronització entre dispositius**, crea un compte o inicia sessió.
-4. Fes servir **Puja aquest hort i les fotos** per enviar la còpia al núvol, o **Recupera del núvol** per substituir les dades locals per la còpia remota.
+### 4C · Sincronització anònima entre dispositius (fase 5)
+- No cal crear cap compte, introduir correu ni contrasenya. En prémer la pujada, l’app crea una identitat anònima de Supabase al dispositiu.
+- La primera pujada genera un codi secret de recuperació. Cal desar-lo fora del mòbil; serveix per traslladar l’hort a un altre dispositiu o navegador.
+- En el dispositiu nou, es crea una identitat anònima i s’introdueix el codi. La funció `recover-garden` valida la sessió i el hash del codi i transfereix la còpia a la nova identitat.
+- El codi no es desa en clar al servidor: només s’hi desa el seu hash SHA-256. El codi té 192 bits d’entropia i s’ha de tractar com una clau privada.
+- La recuperació substitueix les dades locals i transfereix la còpia remota a la identitat anònima del dispositiu nou. Es manté el mateix codi perquè es pugui tornar a traslladar l’hort.
+- La sincronització és manual i no fusiona canvis. Les fotografies formen part del JSON de còpia i estan subjectes al límit de mida del registre.
 
-La taula `garden_sync` té polítiques RLS: cada compte només pot llegir i modificar la seva pròpia còpia. La sincronització és manual i no fusiona canvis entre dispositius; recuperar del núvol substitueix les dades locals. No s'envia la contrasenya a la base de dades de l'app ni s'activa cap sincronització en segon pla. Les fotografies augmenten la mida de la còpia i el servidor aplica un límit de mida per registre.
+**Configuració de Supabase abans de publicar:**
+1. A Authentication → Sign In / Providers, activa **Allow anonymous sign-ins**.
+2. Executa `sync-supabase.sql` al SQL Editor (actualitza la taula existent sense esborrar dades).
+3. Desplega la funció Edge `recover-garden` amb verificació JWT activada. Aquesta versió ja s’ha desplegat al projecte Supabase associat a l’app.
 
-**Important:** abans de desplegar aquesta versió, executa el SQL i comprova l'autenticació del projecte Supabase. Si només vols utilitzar l'app localment, pots ignorar completament la sincronització: les funcions locals continuen funcionant sense compte.
+**Important:** si l’usuari perd el codi, esborra les dades del navegador abans de guardar-lo o canvia de dispositiu sense tenir-lo, no hi ha cap mecanisme per identificar-lo ni recuperar-ne la còpia. Recomana guardar-lo en un gestor de contrasenyes o en una còpia impresa segura.
 
-El service worker passa a `hort-v9` per forçar la descàrrega de la nova versió. Es mantenen les claus de dades locals (`hort2g:` i `hortidx`), l'estructura dels horts i la compatibilitat PWA.
+El service worker passa a `hort-v10` per forçar la descàrrega de la nova versió. Es mantenen les claus de dades locals (`hort2g:` i `hortidx`), l’estructura dels horts i la compatibilitat PWA.
+
+
+## Actualització — retirada de cultius i croquis
+
+- En retirar un cultiu perquè ha mort o perquè ja no es manté al bancal, l'app informa de quants quadres del croquis hi ha assignats.
+- Si confirmes la retirada, aquests quadres s'alliberen automàticament i el croquis queda sincronitzat amb els cultius actius.
+- En marcar una collita com a última, es demana la mateixa confirmació abans de retirar la planta.
+- Una collita normal (quan la planta continua viva) no modifica el croquis.
+- La memòria cau PWA s'ha actualitzat a `hort-v11`.
