@@ -616,6 +616,9 @@ const ic=(n,z=18)=>`<svg class="ic" width="${z}" height="${z}" aria-hidden="true
 const RT={2:[`<b class="dt d2">●●</b>`,"Molt bona"],1:[`<b class="dt d1">●</b>`,"Bona"],0:[`<b class="dt d0">○</b>`,"Neutra"],"-1":[`<b class="dt dx">✕</b>`,"Convé evitar"]};
 const LV=["Gens","Poca","Molta"],LI=[wxi("sol",22),wxi("plug",22),wxi("pluja",22)];
 let S={beds:[],rain:[],mm:{},loc:null,wx:null,garden:null,tm:{},clim:null},sel=null,tab="har",tm=null,wxMsg="",geo=[],agendaMode="14";
+const WX_PREF_KEY="hort_weather_source_v1";
+function wxPreference(){const v=localStorage.getItem(WX_PREF_KEY);return ["openmeteo","combined","xema"].includes(v)?v:"openmeteo";}
+function setWxPreference(v){if(["openmeteo","combined","xema"].includes(v))localStorage.setItem(WX_PREF_KEY,v);}
 const $=s=>document.querySelector(s),m=$("#m");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
@@ -737,11 +740,24 @@ function lastRain(){const t=today();let best=null;
  for(const d of ds){if(d>t)continue;const r=dayRain(d);if(r&&r.lv>0&&(!best||d>best.d))best={d,...r}}return best}
 function mmSince(d){let s=0;const t=today();for(let x=add(d,1);x<=t;x=add(x,1)){const r=dayRain(x);if(r)s+=r.mm}return s}
 async function fetchWx(){
- if(!S.loc||S.demo){return}const gid=IDX.cur;wxMsg="Actualitzant…";if(tab=="rain")render();
+ if(!S.loc||S.demo){return}const gid=IDX.cur,wxMode=wxPreference();wxMsg="Actualitzant…";if(tab=="rain")render();
  try{const u=`https://api.open-meteo.com/v1/forecast?latitude=${S.loc.lat}&longitude=${S.loc.lon}&daily=precipitation_sum,precipitation_probability_max,temperature_2m_max,temperature_2m_min,weather_code&current=temperature_2m,weather_code,is_day,wind_speed_10m&past_days=31&forecast_days=7&timezone=auto`;
   const j=await(await fetch(u)).json(),t=today();if(IDX.cur!=gid)return;
   const days=j.daily.time.map((d,i)=>({d,mm:j.daily.precipitation_sum[i]||0,pp:j.daily.precipitation_probability_max[i],tx:j.daily.temperature_2m_max[i],tn:j.daily.temperature_2m_min[i],wc:j.daily.weather_code?j.daily.weather_code[i]:null}));
-  days.forEach(x=>{if(x.d<=t){S.mm[x.d]=x.mm;if(x.tn!=null&&x.tx!=null)S.tm[x.d]=[x.tn,x.tx]}});S.wx={t:Date.now(),days,cur:j.current?{tp:j.current.temperature_2m,wc:j.current.weather_code,day:j.current.is_day,wd:j.current.wind_speed_10m}:null};wxMsg="";save();await fetchExtra()}
+  days.forEach(x=>{if(x.d<=t){S.mm[x.d]=x.mm;if(x.tn!=null&&x.tx!=null)S.tm[x.d]=[x.tn,x.tx]}});
+  let cur=j.current?{tp:j.current.temperature_2m,wc:j.current.weather_code,day:j.current.is_day,wd:j.current.wind_speed_10m}:null,xema=null,source="Open-Meteo";
+  if(wxMode!=="openmeteo"){
+   try{
+    const sess=await syncEnsure();
+    const xr=await fetch(rurl(RSERV,"/functions/v1/meteocat-xema"),{method:"POST",headers:{...rhead(RSERV),Authorization:"Bearer "+sess.access_token,"Content-Type":"application/json"},body:JSON.stringify({lat:S.loc.lat,lon:S.loc.lon})});
+    const xj=await xr.json().catch(()=>({}));if(!xr.ok)throw new Error(xj.error||"No s’ha pogut consultar la XEMA");
+    if(xj.available){xema=xj;source=wxMode==="combined"?"Meteocat XEMA + Open-Meteo":"Meteocat XEMA (observacions) + Open-Meteo (previsió)";
+     if(xj.observations?.temperature)cur={...cur,tp:xj.observations.temperature.value};
+     if(xj.observations?.wind)cur={...cur,wd:xj.observations.wind.value};
+    }else{wxMsg=(xj.reason||"No hi ha observacions XEMA disponibles a prop.")+" Es manté Open-Meteo."}
+   }catch(ex){wxMsg="XEMA no disponible: "+(ex.message||"error de connexió")+". Es manté Open-Meteo."}
+  }
+  if(IDX.cur!=gid)return;S.wx={t:Date.now(),days,cur,xema,source};if(!wxMsg||wxMsg==="Actualitzant…")wxMsg="";save();await fetchExtra()}
  catch(e){wxMsg="No s’ha pogut connectar. Es mostren les últimes dades guardades."}
  render()}
 
@@ -1428,7 +1444,8 @@ function rRain(){
  m.innerHTML=`<div class="card"><div class="row" style="flex-wrap:nowrap;margin:0">${k0?wxi(k0,54):""}<div class="g1"><b style="font-size:19px">${S.loc?esc(S.loc.name):"Sense ubicació"}</b><div class="mu">${k0?WXL[k0]+(cur&&cur.tp!=null?" · "+Math.round(cur.tp)+" °C":""):"Sense dades del temps"}</div></div><button class="b p" id="wx">Actualitza</button></div>
  ${S.loc?"":'<div class="mu" style="margin-top:6px">Tria la teva ubicació a Configuració per veure el temps.</div>'}
  <div class="mu" style="margin-top:6px">${rainLine()}<span>${since}</span></div>
- ${S.demo?'<div class="mu">Hort demo: el temps és d’exemple.</div>':wxMsg?`<div class="mu">${wxMsg}</div>`:S.wx?`<div class="mu">Dades Open-Meteo actualitzades a les ${new Date(S.wx.t).toTimeString().slice(0,5)}</div>`:""}</div>
+ ${S.demo?'<div class="mu">Hort demo: el temps és d’exemple.</div>':wxMsg?`<div class="mu">${esc(wxMsg)}</div>`:S.wx?`<div class="mu">${esc(S.wx.source||"Open-Meteo")} · actualitzat a les ${new Date(S.wx.t).toTimeString().slice(0,5)}</div>`:""}
+ ${S.wx?.xema?.station?`<div class="mu">Estació XEMA: ${esc(S.wx.xema.station.name)} (${esc(S.wx.xema.station.county||S.wx.xema.station.municipality||"")}), a ${S.wx.xema.station.distance_km} km. ${S.wx.xema.observations?.temperature?`Temperatura observada: ${S.wx.xema.observations.temperature.value} °C.`:""} ${S.wx.xema.observations?.humidity?`Humitat: ${S.wx.xema.observations.humidity.value}%.`:""} ${S.wx.xema.observations?.precipitation?`Precipitació: ${S.wx.xema.observations.precipitation.value} mm.`:""}</div>`:""}</div>
  ${fc.length?`<div class="card"><b>Previsió</b>${fc.map((x,i)=>{const k=wxKey(x.wc,x.mm,false);return `<div class="fr">${wxi(k,38)}<div class="g1"><div><b>${dn(x,i)}</b> <span class="mu">${fmt(x.d)}</span></div><div class="mu">${WXL[k]}${x.mm>=.5?" · "+nm(x.mm)+" mm":""}${x.pp!=null?" · "+x.pp+"%":""}</div></div><div style="text-align:right"><div><b>${Math.round(x.tx)}°</b> <span class="mu">${Math.round(x.tn)}°</span></div><div class="mu">${moonSvg(x.d,15)}</div></div></div>`}).join("")}</div>`:""}
  ${moonCard(t)}
  ${radarCard()}
@@ -1632,6 +1649,7 @@ function rCfg(){
  <div class="card"><b>Visibilitat</b><div class="mu" style="margin:4px 0 8px">Pensat per usar el mòbil al sol de ple dia: més contrast i lletra més gran. També el trobes al botó de dalt a la dreta.</div><div class="row"><button class="b${IDX.hc?" p":""}" id="hc2">${IDX.hc?"Alt contrast: activat":"Activa l’alt contrast"}</button></div></div>
  ${radarCfgHtml()}
  ${syncCard()}
+ <div class="card"><b>Font de dades meteorològiques</b><div class="mu" style="margin:4px 0 8px">La XEMA consulta observacions reals de l’estació més propera mitjançant una funció segura de servidor. Open-Meteo aporta la previsió i cobreix les dades que falten.</div><label for="wxsource">Servei meteorològic</label><select id="wxsource" style="width:100%;margin:6px 0 8px"><option value="openmeteo" ${wxPreference()==="openmeteo"?"selected":""}>Open-Meteo</option><option value="combined" ${wxPreference()==="combined"?"selected":""}>Combinat: XEMA + Open-Meteo</option><option value="xema" ${wxPreference()==="xema"?"selected":""}>XEMA per observacions + Open-Meteo per previsió</option></select><div class="mu" id="wxsourceinfo" aria-live="polite">${wxPreference()==="openmeteo"?"Open-Meteo actiu, sense clau d’API.":"XEMA activada per a observacions; Open-Meteo manté la previsió."}</div></div>
  <div class="card"><b>Dimensions de l’hort</b>
  <div class="row"><label>Amplada (m)</label><input type="number" id="gw" step="0.5" min="1" max="200" value="${G().w}" style="width:80px"><label>Llargada (m)</label><input type="number" id="gh" step="0.5" min="1" max="200" value="${G().h}" style="width:80px"></div>
  <div class="mu">Els bancals es mesuren en metres dins d’aquest espai. Si l’encongeixes, els bancals que hi sobrin s’ajusten.</div></div>
@@ -1649,7 +1667,7 @@ function rCfg(){
  <div class="cr"><b>2. Recupera una còpia</b><div class="mu">Recupera bancals, cultius, registres i fotos. Atenció: substituirà les dades actuals pels continguts de la còpia.</div><div class="row"><button class="b" id="im">Recupera una còpia</button><input type="file" id="fi" accept=".json" hidden></div></div></div>`;
  const gd=(k,id)=>$(id).onchange=e=>{const v=Math.max(1,Math.min(200,+e.target.value||G()[k]));G()[k]=v;
   S.beds.forEach(b=>{b.w=Math.min(b.w,G().w);b.h=Math.min(b.h,G().h);b.x=sn(Math.max(0,Math.min(b.x,G().w-b.w)));b.y=sn(Math.max(0,Math.min(b.y,G().h-b.h)))});save();render()};
- gd("w","#gw");gd("h","#gh");const uh=$("#uhist");if(uh)uh.onclick=openVersionHistory;syncBind();
+ gd("w","#gw");gd("h","#gh");const uh=$("#uhist");if(uh)uh.onclick=openVersionHistory;syncBind();const wxs=$("#wxsource");if(wxs)wxs.onchange=()=>{setWxPreference(wxs.value);const info=$("#wxsourceinfo");if(info)info.textContent=wxs.value==="openmeteo"?"Open-Meteo actiu, sense clau d’API.":"XEMA activada per a observacions; Open-Meteo manté la previsió.";if(S.loc)fetchWx();};
  const pick=(name,lat,lon)=>{if(S.demo){alert("Aquest és l’hort demo i el temps és d’exemple. Crea el teu propi hort per triar-ne la ubicació.");return}S.loc={name,lat,lon};S.clim=null;S.tm={};geo=[];save();fetchWx();render()};
  $("#qs").onclick=async()=>{const q=$("#q").value.trim();if(!q)return;
   try{const j=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=ca&name="+encodeURIComponent(q))).json();geo=j.results||[];if(!geo.length)alert("No s’ha trobat cap lloc.")}catch(e){alert("No s’ha pogut cercar.")}rCfg()};

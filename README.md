@@ -5,7 +5,7 @@ App personal per al mòbil per gestionar l’hort: croquis dels bancals, cultius
 ## Què fa
 
 - **Croquis a escala:** dibuixa els bancals dins de l’hort, amb les dimensions en metres. S’arrosseguen per moure’ls i es poden canviar de mida.
-- **Cultius per bancal:** més de 150 cultius, entre hortalisses i **plantes aromàtiques i medicinals** (menta, romaní, farigola, camamilla, calèndula…), cadascun amb la data de sembra o marcat com a "vull plantar". Es poden combinar diversos cultius al mateix bancal.
+- **Cultius per bancal:** més de 150 cultius, entre hortalisses i **plantes aromàtiques i medicinals** (menta, romaní, farigola, camamilla, calèndula…), cadascun amb la data de sembra o marcat com a "vull plantar". Es poden barrejar diversos cultius al mateix bancal.
 - **Aromàtiques i medicinals:** al catàleg hi ha un filtre propi, amb els usos tradicionals de cada planta i les precaucions importants. La informació és orientativa i no substitueix el consell d’un professional sanitari.
 - **Simbiosi:** indica si la combinació de cultius és molt bona, bona, neutra o convé evitar-la.
 - **Pantalla "Avui" i "Cel":** el temps amb una escena animada (sol, núvols, pluja, neu, tempesta, boira, nit), previsió amb icones pròpies i la fase de la lluna.
@@ -101,3 +101,35 @@ El service worker passa a `hort-v10` per forçar la descàrrega de la nova versi
 - En marcar una collita com a última, es demana la mateixa confirmació abans de retirar la planta.
 - Una collita normal (quan la planta continua viva) no modifica el croquis.
 - La memòria cau PWA s'ha actualitzat a `hort-v11`.
+
+## Fase 6 — preparació de fonts meteorològiques (XEMA + Open-Meteo)
+
+A Configuració > Font de dades meteorològiques es pot desar la preferència entre Open-Meteo, mode combinat o només XEMA. En aquesta entrega, Open-Meteo continua sent la font operativa; les opcions XEMA queden preparades però marcades com a pendents d'activació fins que es configuri la clau API del Meteocat al servidor.
+
+**Seguretat de la clau:** no s'ha d'introduir ni desar al navegador, al localStorage ni al codi JavaScript. Quan es rebi, s'ha de configurar a Supabase Dashboard > Edge Functions > Secrets amb el nom `METEOCAT_API_KEY`. La integració final haurà de consultar Meteocat des d'una Edge Function, amb autenticació de l'usuari, memòria cau i límits de consulta; el navegador només rebrà les dades meteorològiques ja processades. No s'ha desplegat encara cap proxy XEMA ni s'ha fet cap petició autenticada perquè la clau encara no està disponible.
+
+La preferència de font es desa localment per dispositiu i no modifica les dades històriques de pluja ni els registres de l'hort.
+
+
+## Fase 6 — preparació de fonts meteorològiques (XEMA + Open-Meteo)
+
+A Configuració > Font de dades meteorològiques es pot desar la preferència entre Open-Meteo, mode combinat o només XEMA. En aquesta entrega, Open-Meteo continua sent la font operativa; les opcions XEMA queden preparades però marcades com a pendents d'activació fins que es configuri la clau API del Meteocat al servidor.
+
+**Seguretat de la clau:** no s'ha d'introduir ni desar al navegador, al localStorage ni al codi JavaScript. Quan es rebi, s'ha de configurar a Supabase Dashboard > Edge Function Secrets amb el nom `METEOCAT_API_KEY`. La integració final haurà de consultar Meteocat des d'una Edge Function, amb autenticació de l'usuari, memòria cau i límits de consulta; el navegador només rebrà les dades meteorològiques ja processades. No s'ha desplegat encara cap proxy XEMA ni s'ha fet cap petició autenticada perquè la clau encara no està disponible.
+
+La preferència de font es desa localment per dispositiu i no modifica les dades històriques de pluja ni els registres de l'hort.
+
+
+## Fase 6 — Integració meteorològica XEMA + Open-Meteo
+
+- La PWA manté Open-Meteo per a la previsió, la pluja diària i com a font alternativa.
+- S'ha desplegat a Supabase la Edge Function `meteocat-xema`, amb verificació JWT activada. La clau de Meteocat s'utilitza exclusivament al servidor i no forma part del JavaScript de la PWA.
+- La funció consulta les estacions XEMA operatives, selecciona la més propera a les coordenades de l'hort i obté les últimes observacions disponibles de temperatura, humitat relativa, precipitació i velocitat del vent, segons les variables que ofereixi l'estació.
+- La funció manté una memòria cau en memòria de 10 minuts per reduir consultes repetides. La disponibilitat d'aquesta memòria cau depèn de la instància Edge activa.
+- A **Configuració → Font de dades meteorològiques** es pot triar Open-Meteo o el mode combinat. En mode XEMA, les observacions són de Meteocat i la previsió continua sent d'Open-Meteo, perquè la XEMA és una xarxa d'observació, no una font de previsió.
+- Si no hi ha estació propera, la consulta falla o no hi ha dades, l'app conserva Open-Meteo i mostra l'avís corresponent.
+- La funció exigeix una sessió Supabase vàlida. L'accés anònim de Supabase ha d'estar activat perquè l'app pugui obtenir-la sense que l'usuari es registri.
+
+**Nota de credencials:** la clau s'ha incorporat al codi de la funció Edge del projecte Supabase, mai al codi client. Això evita exposar-la als usuaris de la PWA, però els membres amb permisos per consultar el codi de les funcions del projecte poden veure-la. Per a una gestió de credencials més estricta, cal traslladar-la a `METEOCAT_API_KEY` dins de *Edge Function Secrets* i llegir-la amb `Deno.env.get('METEOCAT_API_KEY')`.
+
+**Validació:** el desplegament de `meteocat-xema` a Supabase ha retornat estat `ACTIVE` i `verify_jwt=true`. S'ha comprovat la sintaxi JavaScript de la PWA i la integritat del paquet. No s'ha pogut fer una petició de xarxa de prova des d'aquest entorn; cal validar la primera consulta real des del mòbil amb una ubicació d'hort a Catalunya.
